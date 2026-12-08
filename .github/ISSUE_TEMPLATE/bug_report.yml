@@ -1,0 +1,47 @@
+name: Bug report
+description: Something is broken or gives wrong results.
+labels: [bug, needs-triage]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, including any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands, config, and data (or a small sample) needed to see the problem.
+      placeholder: |
+        1. git checkout <commit>
+        2. python ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Commit hash, OS, Python version, and GPU/CUDA if relevant.
+      placeholder: |
+        Commit:
+        OS:
+        Python:
+        GPU / CUDA:
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or traceback
+      render: shell
+    validations:
+      required: false
