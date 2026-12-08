@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "ask": [],
+    "allow": [
+      "Bash(gh label:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-dangerous-git.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}
