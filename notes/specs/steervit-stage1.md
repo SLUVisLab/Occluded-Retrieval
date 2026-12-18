@@ -14,6 +14,14 @@ Does steering with a text prompt move a frozen ViT's [CLS] attention off the occ
 
 Stage 1 decides whether stage 2 (our own adapter on the hotel-trained DINOv3) is worth its cost. It is not meant to beat the hotel-trained baselines: plain DINOv2 has no hotel training, so its R@1 will be low.
 
+## Stage 0 (public data, before Hotels-50K arrives)
+
+Checks the tools on public data. Results: [`results/steervit-stage0.md`](../results/steervit-stage0.md). Code: `experiments/steervit_stage0/`.
+
+1. _(done 2026-12-18)_ Load the released checkpoint on a 2080 Ti; verify it is plain DINOv2 and measure speed.
+2. _(done 2026-12-18)_ Reproduce SteerViT Fig. 6 (MOSAIC PR-AUC) to validate the attention measurement. Reproduced: DINOv2 15.6 / SteerViT 49.0 against the paper's 14.3 / 50.2.
+3. _(next, together)_ Occluded-room testbed: ADE20K room scenes with COCO person silhouettes pasted at `low` / `medium` / `high` coverage; black-mask, LaMa-filled and clean queries × no / generic / descriptive prompt; attention measures only (no retrieval).
+
 ## Inputs
 
 | Input | Where | Status |

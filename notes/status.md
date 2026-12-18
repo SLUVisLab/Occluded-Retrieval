@@ -34,6 +34,8 @@ _Last updated: 2026-12-18_
 - [ ] Get Gihwan's evaluation code and precomputed filled queries into this project; download Hotels-50K to `/data/datasets/hotels50k`; re-run the baselines to check they match. (In progress, Jimmy.)
 - [ ] Get the exact query and gallery split, and define dev and test. (Waiting on Gihwan.)
 - [ ] Turn the team's object list into the generic and descriptive prompts.
+- [x] Stage 0 steps 1-2: checkpoint verified on a 2080 Ti and SteerViT Fig. 6 reproduced ([`results/steervit-stage0.md`](results/steervit-stage0.md)).
+- [ ] Stage 0 step 3: occluded-room testbed on ADE20K + COCO silhouettes.
 - [ ] Run the SteerViT stage-1 grid by hand: [`specs/steervit-stage1.md`](specs/steervit-stage1.md).
 - Gihwan has limited availability over winter and plans to look at this more extensively once the semester starts.
 
