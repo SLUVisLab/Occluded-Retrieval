@@ -1,6 +1,6 @@
 # SteerViT stage 0: setup check and Fig. 6 reproduction
 
-_Run 2026-12-18 on abby-lambda, one RTX 2080 Ti. Code: [`experiments/steervit_stage0/`](../../experiments/steervit_stage0/). Raw outputs: `/data/projects/occluded-retrieval/stage0/`._
+_Run 2026-12-18 on abby-lambda (one RTX 2080 Ti), repeated on gpu3 (one A100 80GB) the same day. Code: [`experiments/steervit_stage0/`](../../experiments/steervit_stage0/). Raw outputs: `data/stage0/` (gitignored); the abby-lambda originals are at `/data/projects/occluded-retrieval/stage0/` on that machine._
 
 Stage 0 checks the tools before stage 1 points them at hotels. It uses only public data (PASCAL VOC 2012), no Hotels-50K.
 
@@ -18,6 +18,18 @@ Stage 0 checks the tools before stage 1 points them at hotels. It uses only publ
 
 So the stage-1 compute estimate ("well under 10 GPU-hours") holds with a wide margin.
 
+### Repeated on gpu3 (A100 80GB)
+
+Same checkpoint, same results: 42 adapter keys with 0 missing, identical gate values, the same unused `textPE.weight`, and fp16 vs fp32 cosine ≥ 0.99999. Only the speed changes:
+
+| Batch 64, fp16 | 2080 Ti | A100 |
+| --- | --- | --- |
+| No prompt | 285 img/s | 971 img/s |
+| With a prompt | 235 img/s | 656 img/s |
+| Gallery (24,554 photos) per prompt | 1.7 min | **0.6 min** |
+
+A prompt moves the global feature a lot: mean cosine 0.32 between prompted and unprompted features of the same image. Encoding the gallery once for each of the 18 OpenHotels prompts takes about 11 minutes on one A100.
+
 ## Step 2: SteerViT Fig. 6 (MOSAIC PR-AUC)
 
 The paper reports PR-AUC of final-block [CLS] attention against the prompted class's patch mask on 363 2 × 2 PASCAL VOC mosaics: **DINOv2 14.3, SteerViT 50.2**. It does not state the VOC split, how images are grouped, the prompt template, head pooling, sink removal, the patch rule or how PR-AUC is computed, so we fixed those choices (documented in `mosaic_fig6.py`) and report the variants.
@@ -33,7 +45,7 @@ Ours: VOC2012 segmentation val (1,449 images) shuffled with seed 0 and grouped i
 | yes | any | average precision | 20.4 | 57.5 | 37.1 |
 | _paper_ | | | _14.3_ | _50.2_ | _35.9_ |
 
-Per-mosaic 95% bootstrap intervals are about ±0.7 (DINOv2) and ±1.3 (SteerViT). Chance level (the share of positive patches) is 4.0 (half rule) or 6.5 (any rule). All variants: `/data/projects/occluded-retrieval/stage0/fig6/summary.json`.
+Per-mosaic 95% bootstrap intervals are about ±0.7 (DINOv2) and ±1.3 (SteerViT). Chance level (the share of positive patches) is 4.0 (half rule) or 6.5 (any rule). All variants: `data/stage0/fig6/summary.json`.
 
 **Verdict: reproduced.** Every variant gives SteerViT a 33 to 37 point lead over DINOv2, against 35.9 in the paper. The closest variant (no sink removal, half rule, trapezoid) is within 1.3 points of both published numbers. The remaining spread comes from protocol choices the paper leaves open, not from our attention extraction.
 

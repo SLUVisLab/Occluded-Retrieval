@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Experiment data, model weights and outputs (never in git; see experiments/*/README.md)
+/data/

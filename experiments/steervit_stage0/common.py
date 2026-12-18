@@ -6,16 +6,26 @@ import os
 import subprocess
 from pathlib import Path
 
+# Data, weights and outputs live outside git: <repo>/data by default (gitignored), or wherever
+# OCCLUDED_RETRIEVAL_DATA points. Set before importing anything that reads the HF cache path.
+DATA_ROOT = Path(
+    os.environ.get(
+        "OCCLUDED_RETRIEVAL_DATA", Path(__file__).resolve().parents[2] / "data"
+    )
+)
+os.environ.setdefault("HF_HUB_CACHE", str(DATA_ROOT / "models"))
+
 import numpy as np
 import torch
 from timm.data import resolve_data_config
 
-OUT_ROOT = Path("/data/projects/occluded-retrieval/stage0")
+OUT_ROOT = DATA_ROOT / "stage0"
 CHECKPOINT = "steervit_dinov2_base.pth"
 EXPECTED_BACKBONE = "vit_base_patch14_dinov2.lvd142m"
 
-# Lab rule: use idle GPUs only, never preempt anyone, keep one GPU free for Austin.
-GPUS_KEPT_FREE = 1
+# Lab rule: use idle GPUs only and never preempt anyone. Keep this many idle GPUs free for
+# others (one for Austin on abby-lambda; two on gpu3). Override with GPUS_KEPT_FREE.
+GPUS_KEPT_FREE = int(os.environ.get("GPUS_KEPT_FREE", "2"))
 IDLE_MEMORY_MIB = 500
 
 

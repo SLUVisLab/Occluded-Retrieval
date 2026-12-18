@@ -1,7 +1,7 @@
 """Stage 0, step 1: load SteerViT on a 2080 Ti, verify the checkpoint, measure memory and speed.
 
 Usage: python experiments/steervit_stage0/smoke_test.py
-Writes results to /data/projects/occluded-retrieval/stage0/smoke_test.json and prints them.
+Writes results to <DATA_ROOT>/stage0/smoke_test.json and prints them.
 """
 
 from __future__ import annotations

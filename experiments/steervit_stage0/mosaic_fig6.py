@@ -17,7 +17,7 @@ Not stated in the paper, chosen here (all reported as variants where it matters)
   * PR-AUC as average precision (sklearn) or trapezoidal area under the PR curve.
 
 Usage: python experiments/steervit_stage0/mosaic_fig6.py
-Outputs: /data/projects/occluded-retrieval/stage0/fig6/{pairs.csv, summary.json, examples/*.png}
+Outputs: <DATA_ROOT>/stage0/fig6/{pairs.csv, summary.json, examples/*.png}
 """
 
 from __future__ import annotations
@@ -25,15 +25,14 @@ from __future__ import annotations
 import csv
 import itertools
 import json
-from pathlib import Path
 
 import numpy as np
 import torch
-from common import OUT_ROOT, load_steervit, normalize_only, select_device
+from common import DATA_ROOT, OUT_ROOT, load_steervit, normalize_only, select_device
 from PIL import Image
 from sklearn.metrics import auc, average_precision_score, precision_recall_curve
 
-VOC = Path("/data/datasets/pascal_voc/VOCdevkit/VOC2012")
+VOC = DATA_ROOT / "datasets/pascal_voc/VOCdevkit/VOC2012"
 SEED = 0
 TILE = 168
 GRID = 24  # 336 / 14
