@@ -32,8 +32,8 @@ Paired bootstrap over the same 2,000 queries (10,000 resamples), `low` occlusion
 ## What it means
 
 - **Compare against `true_paste`, never the original clean files.** The original files bias comparisons by up to about 2.6 points, in the direction that flatters inpainting. Stage 1 uses `true_paste` as its clean query.
-- `baselines.md`, which Eric saw, still uses the original clean files; `headroom.md` does not.
-- **This explains the result that prompted Eric's hypothesis; it does not test the hypothesis itself.** We have not confirmed which result Eric meant or what he meant by "look newer". If he meant the inpainter restyling the *whole* photo, this check cannot speak to it: Gihwan's fills are composited, so only pixels inside the hole change.
+- Which files use which reference: `baselines.md` (2026-12-11, the file Eric saw) uses the original clean files. `headroom.md` and `OVERVIEW.md` (2026-12-16) use `true_paste` for Hotels-50K, though `OVERVIEW.md`'s text still calls its `clean` column "the original photo". Only `baselines.md` has a `low` level, so it is the only posted table where a fill beats clean.
+- **What Eric meant.** Gihwan's daily update of 2026-12-11 (`#updates`) relays it: retrieval with the latest diffusion fills "surpass[es] the clean baseline in some cases", and "Eric assumes this is because the inpainting models create high quality regions that baseline retrieval models, which are trained from older data, may benefit from." So the idea is about the **filled regions**, compared against the original clean files in `baselines.md`. Not yet confirmed with Eric directly (Jimmy asked him on 2026-12-18).
 
 ## Follow-up: every fill against `true_paste`, all levels
 
@@ -42,4 +42,5 @@ Code: [`experiments/finn_baseline_checks/fill_vs_true_paste.py`](../../experimen
 - One comparison lies above `true_paste` (Telea, plain DINOv3-B, `low`, R@1, +0.2), about what chance alone gives across 405 tests.
 - At `medium` and `high`, the best fill (always FLUX) is 0.6 to 2.8 points **below** `true_paste` at R@10.
 - So within composited fills, no filled region beats the real pixels at any level.
-- **Still open:** whether regenerating the whole photo, as opposed to the hole only, changes retrieval. That needs FLUX run without compositing, and a question to Eric about what he meant.
+- **For Eric's idea as Gihwan relayed it** (high-quality filled regions help encoders trained on older data): not supported. The filled regions never beat the real pixels, and the "surpasses clean" cases are the compression effect above.
+- **Still open, lower priority:** whether regenerating the *whole* photo changes retrieval. That is not what the relayed idea says, and it would need FLUX run without compositing.
