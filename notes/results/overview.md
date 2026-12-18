@@ -1,6 +1,6 @@
 # Results overview
 
-> Imported from `OVERVIEW.md`, posted by Gihwan Jung in `#tcam-inpainting` on 2026-12-17. The tables are unchanged. Left out: the example-image galleries (the images are not in this repo) and the list of files it links to (`headroom.md`, the `baselines.csv` files, `coco1k/t2i.md`, `scripts/overview.py`). Those live with the evaluation code, which is not in this repo yet. This is a copy; the evaluation code is the source of truth.
+> Imported from `OVERVIEW.md`, posted by Gihwan Jung in `#tcam-inpainting` on 2026-12-17. The tables are unchanged. Left out: the example-image galleries (the images are not in this repo) and the list of files it links to (`headroom.md`, the `baselines.csv` files, `coco1k/t2i.md`, `scripts/overview.py`). Those live with the evaluation code, which is not in this repo yet. This is a copy; the evaluation code is the source of truth. Its "large masks" are the dataset's `high` occlusion level (see [`GLOSSARY.md`](../../GLOSSARY.md)).
 
 All numbers are **R@1 (%)**, recall at 1: the share of queries whose first result is correct (same as top-1 accuracy). **Bold** = best inpainter.
 `clean` = the original photo, the upper limit for any inpainter.
