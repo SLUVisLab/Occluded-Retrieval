@@ -54,3 +54,26 @@ Per-mosaic 95% bootstrap intervals are about ±0.7 (DINOv2) and ±1.3 (SteerViT)
 - SteerViT's own sink suppression raises every score by about 2 to 3 points. Report attention numbers both with and without it, as the stage-1 spec already requires for artifact tokens.
 - Preprocessing must skip SteerViT's `get_transforms()` when masks matter: it resizes and centre-crops, which would shift pixels off their masks. `normalize_only()` in `common.py` does this correctly.
 - An early hint for question 1 of the stage-1 spec: in the example mosaics, plain DINOv2 puts very little attention on the black padding bands. A black-mask region may not hold attention the way we feared. Stage 0 step 3 (occluded rooms) tests this directly.
+
+Repeated on gpu3 (2026-12-18): all 16 variants give the same numbers as on abby-lambda. The example heatmaps are in `data/stage0/fig6/examples/` (gitignored; VOC is public, but keep them out of git like every other image).
+
+## Step 4: visible-token encoding on plain DINOv2
+
+_gpu3, one RTX A4000, a few minutes. Code: [`visible_tokens.py`](../../experiments/steervit_stage0/visible_tokens.py). Output: `data/stage0/visible_tokens/summary.json`._
+
+Visible-token encoding drops the patches under the occlusion mask before the ViT runs. Before adding it to the stage-1 grid (decision Q1, 2026-12-18), we checked it on the 363 VOC mosaics with one whole tile (25% of the photo) hidden. The comparison fills are black, white (as the TraffickCam app shows hidden regions) and the ImageNet mean colour.
+
+| Check | Black | White | Mean colour | Dropped (visible-token) |
+| --- | --- | --- | --- | --- |
+| [CLS] cosine to the clean mosaic | 0.832 | 0.838 | 0.838 | 0.835 |
+| Visible patches' cosine to the same patches in the clean mosaic | 0.960 | 0.961 | 0.959 | 0.956 |
+| Retrieval R@1, [CLS] | 94.8 | 95.6 | 95.6 | 94.8 |
+| Retrieval R@1, visible patches averaged (mask-aware pooling) | 100 | 100 | 100 | 100 |
+
+Retrieval: each query is a mosaic with one tile hidden; the gallery is all 363 mosaics with their four tiles moved to new positions, so a match needs the content, not identical pixels.
+
+- **The method works mechanically.** Dropping no patches reproduces the normal forward pass exactly (maximum difference 0.0). Each image can drop a different number of patches, so batching needs equal counts or attention masking.
+- **It gave no advantage here.** On plain DINOv2, a filled hole barely disturbs the visible patches (cosine 0.96 for every fill), and dropping the hole is no closer to the clean mosaic than filling it. The fill colour hardly matters.
+- **Mask-aware pooling beat [CLS]** (100 vs about 95 R@1), but this test is too easy to rank pooling methods: it hits 100 for every fill.
+- **Limits:** a square tile of an unrelated photo is not a person-shaped hole in a room, and this is plain DINOv2, not the CLIP-style encoders where the black-mask query hurts most in Gihwan's baselines.
+- **For stage 1:** keep both mask methods as rows in the grid, since they are cheap. Expect little from visible-token encoding on DINOv2; the hotel dev split is the real test.

@@ -2,6 +2,22 @@
 
 Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 
+## 2026-12-18 (afternoon)
+
+- **Moved to gpu3** (2× A100 80GB, 4× RTX A4000). Stage 0 repeated there with identical results; data, weights and outputs now live in the repo's gitignored `data/` folder. Gihwan's project and his copy of the Hotels-50K test set are readable on gpu3 (paths in the gitignored `data/paths.env`, read by `experiments/local_paths.py`).
+- **Eric's message** (Slack): (1) fix the information loss inside the model rather than by editing the photo; the mask itself can be the steering signal, and inpainting adds a synthetic-to-real gap. He guessed modern inpainters help in easy settings because photos look newer. (2) Inpainting is uncertain: different fills of the same hole can disagree, and that uncertainty could inform the representation.
+- **Austin, on production TraffickCam:** the backend receives the photo with the hidden region erased to white **plus a separate mask**. A custom inpainter built some years ago fills it, by default, and the filled photo is searched. Victim pixels never leave the investigator's browser. Investigators are believed to hide only victims; Austin suggested erasing clutter (clothes, luggage) might also focus results. No aggregate mask statistics exist (99% sure); worth asking the wider TCAM team.
+- **Jimmy showed the app's masking tools:** Select (click an object to hide it), Brush, crop, rotate, and brightness/contrast/saturation filters.
+- **Checked "filled beats clean at low occlusion":** it is file compression, not inpainting ([`results/clean-reference-check.md`](results/clean-reference-check.md)). Gihwan had found the issue first and made `true_paste`.
+- **Visible-token encoding checked on VOC mosaics:** works exactly, but no advantage over filling on plain DINOv2 ([`results/steervit-stage0.md`](results/steervit-stage0.md), step 4).
+- **Decisions (Jimmy):**
+  - Q1: add mask-aware pooling and visible-token encoding as rows in the stage-1 grid.
+  - Q2: stage 2 trains a **mask-conditioned adapter** (no object labels needed), with text prompts as a second arm.
+  - Q3: we test Eric's "looks newer" idea ourselves (Gihwan is away until January); the CPU check above already answers it at `low`.
+  - Q4: uncertainty across several FLUX fills per query becomes a stage 1.5 add-on on a dev subset.
+  - D1 to D6: a **dev split** of 1,000 hotel-disjoint TraffickCam test images (one per hotel, seed 20261218, official masks), `true_paste` as the clean query, query types `true_paste`, black, white and FLUX (plus the production inpainter if available), built with Gihwan's pipeline code. Only an id-only manifest goes in git, because the repo is public.
+- Built the dev split: [`experiments/stage1/build_dev_split.py`](../experiments/stage1/build_dev_split.py). Its mask areas match Gihwan's 2,000 queries (median 1.0%, 14.0%, 26.4% vs 1.0%, 14.2%, 27.0%).
+
 ## 2026-12-18
 
 - Design session for the steering study (Jimmy with Claude). Decisions, recorded in [`status.md`](status.md) and [`plan.md`](plan.md):
