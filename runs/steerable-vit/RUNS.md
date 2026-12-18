@@ -12,8 +12,15 @@ One row per run, written before the run (idea, expectation, what would count aga
 | s0-04 | 2026-12-18 | hand (Claude) | Repeat s0-02 (Fig. 6) on gpu3, to view heatmaps there | Same 16 numbers as s0-02 | Any difference from s0-02 | Identical in all 16 variants; closest variant 15.6 / 49.0 | < 0.1 h | see git log | PNGs in `data/stage0/fig6/examples/` |
 | s0-05 | 2026-12-18 | hand (Claude) | Visible-token encoding on plain DINOv2: 363 VOC mosaics, one tile hidden; vs black, white, mean fills | Exact when nothing is dropped; dropping keeps [CLS] and visible patches closer to clean than filling | Inexact forward pass, or dropping clearly worse than filling | Exact (max diff 0.0). [CLS] cosine to clean 0.835 dropped vs 0.832 to 0.838 filled; visible-patch cosine 0.956 vs 0.959 to 0.961; R@1 [CLS] 94.8 vs 94.8 to 95.6; pooled visible patches 100 for all | < 0.1 h | see git log | No advantage on DINOv2 at 25% hidden; proxy too easy for pooling. See `notes/results/steervit-stage0.md` step 4 |
 
+## Stage 1 (dev split, hotels)
+
+| id | date | run by | what | expected | against the idea | result | GPU time | commit | notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| s1-01 | 2026-12-18 | hand (Claude) | Plain DINOv2 (no prompt) on the 1,000 dev queries, all levels: `true_paste`, black, white × [CLS], mask-aware pooling, visible-token encoding; gallery 24,554 | Black < white ≈ mask methods < `true_paste` at `high`; mask methods recover part of the black-mask loss | Mask methods no better than the black-mask [CLS] (95% paired bootstrap) | `high`, R@10: black [CLS] 5.4, clean (`true_paste`) [CLS] 7.8; mask-aware pooling 7.3 (+1.9, CI +0.3 to +3.5), visible-token pooled 7.7 (+2.3, +0.7 to +3.9), visible-token [CLS] 5.3 (no gain); white ≈ black. `low`/`medium`: no differences | ~0.1 h (A100) | see git log | Photos squashed to 336 × 336 (squash vs pad still open); patch hidden if any pixel is in the dilated hole |
+
 ## Checks on existing results (CPU)
 
 | id | date | run by | what | result | notes |
 | --- | --- | --- | --- | --- | --- |
 | c-01 | 2026-12-18 | hand (Claude) | Paired bootstrap of every condition against the original clean files, from Gihwan's per-query results | At `low`, R@100: FLUX +2.1 / +2.6 over clean (OpenCLIP-H / SigLIP2), but `true_paste` (no fill) +2.2 / +2.6 | File compression, not inpainting. Gihwan found the issue first. See `notes/results/clean-reference-check.md` |
+| c-02 | 2026-12-18 | hand (Claude) | Every condition vs `true_paste` at every level, 5 encoders, paired bootstrap | 1 of 405 comparisons above `true_paste` (Telea, DINOv3-B, `low`, R@1, +0.2), about what chance gives; best fill at `medium`/`high` is 0.6 to 2.8 below at R@10 | No composited fill beats the real pixels. Explains the result Eric pointed to; whole-photo regeneration untested; Eric's meaning unconfirmed. `experiments/finn_baseline_checks/fill_vs_true_paste.py` |

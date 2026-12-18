@@ -19,6 +19,8 @@ _Last updated: 2026-12-18_
 
 - FLUX.1 Fill is the best inpainter on Hotels-50K at `high` occlusion for every encoder tested. ObjectClear is second. SDXL and MAT are sometimes worse than LaMa.
 - SOP and Landmarks are easier than hotels (R@1 is much higher), and FLUX or LaMa is best there. Gihwan's summary: they "weren't as difficult as the hotel set so there wasn't much improvement". Those tables use encoders without hotel training only.
+- **First stage-1 result (s1-01, dev, plain DINOv2, no prompt):** at `high`, averaging only the visible patches nearly closes the black-mask gap. R@10 goes from 5.4 (black-mask [CLS]) to 7.3 (mask-aware pooling) and 7.7 (visible-token encoding, pooled), against 7.8 for the clean query; both gains are significant. Visible-token [CLS] gains nothing, and white ≈ black. Not yet compared against FLUX on the same queries.
+- **No composited fill beats the real pixels**, at any level or encoder (405 paired comparisons). The low-occlusion "fill beats clean" result Eric pointed to is file compression. Whether regenerating the *whole* photo helps is untested, and Eric's meaning is unconfirmed.
 - **Hotels-50K's original clean files are not a fair reference.** They are compressed differently from the occluded files, which shifts R@100 by up to 2.6 points for some encoders. Use `true_paste` (real pixels put back into the occluded file), as Gihwan's `headroom.md` does.
 - **In production, the mask is known.** The TraffickCam backend receives the photo erased to white plus a separate mask, and fills it with a custom inpainter by default (Austin). Mask-based methods are therefore deployable, and that inpainter is the real baseline.
 - On plain DINOv2, a filled hole barely changes the visible patches' features, and visible-token encoding gives no advantage over filling (VOC mosaics, 25% hidden).
@@ -45,7 +47,9 @@ _Last updated: 2026-12-18_
 - [x] Define dev and test: test = Gihwan's 2,000 queries; dev = 1,000 hotel-disjoint queries (built).
 - [x] Update the stage-1 spec and ADR 0001 with Q1 to Q4, D1 to D6 and Austin's answers; ADR 0002 for the mask-conditioned stage 2.
 - [ ] Agree the proposed gate to stage 2 and the spec's remaining TODOs (prompt texts and cap, squash vs pad, copying Gihwan's test set).
-- [ ] Make the dev split's query types: `true_paste`, black, white (CPU), then FLUX (a few A100-hours; check for existing FLUX weights first).
+- [x] Make the dev split's `true_paste`, black and white queries; FLUX weights downloaded (none existed on gpu3).
+- [ ] Dev FLUX fills (running), then compare mask methods against FLUX on dev.
+- [ ] Ask Eric what he meant by "look newer" (Jimmy; draft agreed).
 - [ ] Ask Austin which model the production inpainter is and whether we can run it.
 - [ ] Maybe: ask the TCAM team whether mask statistics could be collected (area, Select vs Brush, how often a mask is used). Summary numbers only.
 - [ ] Turn the team's object list into the generic and descriptive prompts.

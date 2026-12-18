@@ -25,7 +25,7 @@ Paired bootstrap over the same 2,000 queries (10,000 resamples), `low` occlusion
 | DINOv3-B, hotel-trained | +0.3 | +0.1 | +0.1 |
 
 - The gain is real for two encoders, but `true_paste`, which has **no inpainting at all**, gains just as much. So the gain comes from the file, not from the fill.
-- FLUX against `true_paste`: 35.7 vs 35.8 (OpenCLIP-H), 33.2 vs 33.2 (SigLIP2). No sign that FLUX makes photos look newer.
+- FLUX against `true_paste`: 35.7 vs 35.8 (OpenCLIP-H), 33.2 vs 33.2 (SigLIP2). The filled region adds nothing beyond what the real pixels give.
 - Telea, which cannot make anything look newer, also gains. That fits the file explanation too.
 - Why the occluded files' compression retrieves better is not known: it could be closer to how gallery photos were compressed, or a size difference. Not checked.
 
@@ -33,4 +33,13 @@ Paired bootstrap over the same 2,000 queries (10,000 resamples), `low` occlusion
 
 - **Compare against `true_paste`, never the original clean files.** The original files bias comparisons by up to about 2.6 points, in the direction that flatters inpainting. Stage 1 uses `true_paste` as its clean query.
 - `baselines.md`, which Eric saw, still uses the original clean files; `headroom.md` does not.
-- Eric's "looks newer" hypothesis is not supported at `low` occlusion. It is untested at `medium` and `high`, where the fill covers far more of the photo.
+- **This explains the result that prompted Eric's hypothesis; it does not test the hypothesis itself.** We have not confirmed which result Eric meant or what he meant by "look newer". If he meant the inpainter restyling the *whole* photo, this check cannot speak to it: Gihwan's fills are composited, so only pixels inside the hole change.
+
+## Follow-up: every fill against `true_paste`, all levels
+
+Code: [`experiments/finn_baseline_checks/fill_vs_true_paste.py`](../../experiments/finn_baseline_checks/fill_vs_true_paste.py). Every condition against `true_paste` at the same level, 5 encoders, R@1/10/100: 405 paired bootstraps.
+
+- One comparison lies above `true_paste` (Telea, plain DINOv3-B, `low`, R@1, +0.2), about what chance alone gives across 405 tests.
+- At `medium` and `high`, the best fill (always FLUX) is 0.6 to 2.8 points **below** `true_paste` at R@10.
+- So within composited fills, no filled region beats the real pixels at any level.
+- **Still open:** whether regenerating the whole photo, as opposed to the hole only, changes retrieval. That needs FLUX run without compositing, and a question to Eric about what he meant.
