@@ -23,7 +23,7 @@ _Last updated: 2026-12-18_
 
 - **Steering first.** Evaluate steering before jointly training the inpainter and the retrieval model. Gihwan said the fine-tuning result strengthens the case for it (previously discussed with Eric), and Abby agreed (Slack, 2026-12-17). Abby is still interested in joint training afterwards.
 - **Steering means SteerViT**: a text prompt changes what a frozen ViT's summary vector is about. Mask-based alternatives are called mask-aware pooling and are kept as a comparison.
-- **Two stages** (2026-12-18). Stage 1 uses SteerViT's released, research-only DINOv2 ViT-B/14 adapter. Stage 2 trains our own adapter on the hotel-trained DINOv3, only if stage 1 shows prompts move attention off the occluded region. No SteerViT adapter exists for DINOv3. Recorded as ADR 0001 on the `steervit-stage1-spec` branch.
+- **Two stages** (2026-12-18). Stage 1 uses SteerViT's released, research-only DINOv2 ViT-B/14 adapter. Stage 2 trains our own adapter on the hotel-trained DINOv3, only if stage 1 shows prompts move attention off the occluded region. No SteerViT adapter exists for DINOv3. See [ADR 0001](../docs/adr/0001-steering-stage-1-on-dinov2.md).
 - **Prompts are fixed for the whole dataset** and applied to query and gallery alike. At most about 10, chosen on dev, all reported.
 - **Evaluation:** the Hotels-50K protocol. Training on any training-split photo, gallery photos included, is allowed. Training, tuning or model selection on test queries or their masks is not. Test is scored at most 3 times for the whole steering study, with a paired bootstrap against FLUX + the same encoder.
 - **Compute:** abby-lambda's 4× RTX 2080 Ti (11 GB, fp16 or fp32, no bf16). Idle GPUs only, never preempt anyone, keep one free when Austin needs it (agreed with Austin, 2026-12-17). Cap: 300 GPU-hours, reviewed when spent. FLUX cannot practically run here, so filled queries come precomputed from Gihwan.
@@ -34,7 +34,7 @@ _Last updated: 2026-12-18_
 - [ ] Get Gihwan's evaluation code and precomputed filled queries into this project; download Hotels-50K to `/data/datasets/hotels50k`; re-run the baselines to check they match. (In progress, Jimmy.)
 - [ ] Get the exact query and gallery split, and define dev and test. (Waiting on Gihwan.)
 - [ ] Turn the team's object list into the generic and descriptive prompts.
-- [ ] Run the SteerViT stage-1 grid by hand (spec on the `steervit-stage1-spec` branch).
+- [ ] Run the SteerViT stage-1 grid by hand: [`specs/steervit-stage1.md`](specs/steervit-stage1.md).
 - Gihwan has limited availability over winter and plans to look at this more extensively once the semester starts.
 
 ## People

@@ -8,6 +8,7 @@ Working notes for the project. The root [README](../README.md) is the short vers
 | [`plan.md`](plan.md) | The research plan, evaluation protocol and open questions. |
 | [`results/`](results/) | Baseline results, imported as-is from the team's Slack channel. |
 | [`log.md`](log.md) | Dated log of discussions and decisions. Newest entry at the top. |
+| [`specs/`](specs/) | Experiment specs: what to run, how to measure it, when it is done. |
 
 ## Conventions
 
