@@ -1,10 +1,13 @@
-"""Run s1-01: plain DINOv2 with and without the mask, on the dev split.
+"""Plain DINOv2 with and without the mask, on the dev split (runs s1-01, s1-02).
 
-Query types: true_paste (clean), black, white. Settings, all without a prompt:
+Query types (default true_paste, black, white; s1-02 adds flux_fill). Settings, all without
+a prompt:
 - cls: the final [CLS] token, the normal retrieval vector
 - pool_all: mean of all final patch tokens (the pooling baseline, hole included)
 - pool_visible: mean of the final patch tokens the hole does not touch (mask-aware pooling)
 - vt_cls / vt_pool: visible-token encoding, hidden patches removed before the encoder
+
+For a filled query, "visible" means the real pixels: the filled hole is left out.
 
 A patch counts as hidden if any of its pixels is in the dilated hole. Photos are squashed to
 336 x 336 (no crop), masks resized with nearest neighbour. Gallery vectors are cls for the
@@ -14,11 +17,14 @@ Scoring follows Gihwan's port of the Hotels-50K metric: the rank of the first ga
 from the query's hotel, within the top 100. Paired bootstrap (10,000 resamples) against the
 black-mask [CLS] query at the same level.
 
-Writes <DATA_ROOT>/stage1/s1-01/{gallery_*.npy, results.csv, summary.json}.
+Writes <DATA_ROOT>/stage1/<run>/{results.csv, summary.json, ranks.npz}; gallery vectors are
+cached in <DATA_ROOT>/stage1/s1-01/. With flux_fill among the query types, every row is also
+compared against the FLUX-filled [CLS] query.
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
@@ -44,7 +50,7 @@ QTYPES = ("true_paste", "black", "white")
 KS = (1, 10, 100)
 N_BOOT, SEED = 10_000, 0
 DEV = DATA_ROOT / "dev"
-OUT = DATA_ROOT / "stage1" / "s1-01"
+GALLERY_DIR = DATA_ROOT / "stage1" / "s1-01"
 
 
 class Photos(Dataset):
@@ -147,14 +153,24 @@ def main() -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "steervit_stage0"))
     from common import select_device
 
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", default="s1-01")
+    ap.add_argument("--levels", default=",".join(LEVELS))
+    ap.add_argument("--qtypes", default=",".join(QTYPES))
+    args = ap.parse_args()
+    levels, qtypes = args.levels.split(","), args.qtypes.split(",")
+    assert "black" in qtypes, "black is the reference"
+    out = DATA_ROOT / "stage1" / args.run
+    out.mkdir(parents=True, exist_ok=True)
+    GALLERY_DIR.mkdir(parents=True, exist_ok=True)
+
     device = select_device()
-    OUT.mkdir(parents=True, exist_ok=True)
     enc = Encoder(device)
 
     with open(local_path("INPAINT_RETRIEVAL_DIR") / "manifests" / "gallery.csv") as f:
         gal = list(csv.DictReader(f))
     g_hotel = np.array([int(r["hotel_id"]) for r in gal])
-    gc, gp = OUT / "gallery_cls.npy", OUT / "gallery_pool.npy"
+    gc, gp = GALLERY_DIR / "gallery_cls.npy", GALLERY_DIR / "gallery_pool.npy"
     t0 = time.time()
     if gc.exists() and gp.exists():
         g_cls, g_pool = torch.from_numpy(np.load(gc)), torch.from_numpy(np.load(gp))
@@ -171,8 +187,8 @@ def main() -> None:
     q_ids = [r["image_id"] for r in dev]
 
     ranks, hidden_share = {}, {}
-    for lvl in LEVELS:
-        for qt in QTYPES:
+    for lvl in levels:
+        for qt in qtypes:
             with open(DEV / "queries" / qt / lvl / "manifest.csv") as f:
                 m = {r["image_id"]: r for r in csv.DictReader(f)}
             vecs, hf = encode_queries(
@@ -187,40 +203,51 @@ def main() -> None:
     rng = np.random.default_rng(SEED)
     boot = rng.integers(0, len(dev), size=(N_BOOT, len(dev)))
     rows = []
+    refs = [("black_cls", "black")] + (
+        [("flux_cls", "flux_fill")] if "flux_fill" in qtypes else []
+    )
     for (lvl, qt, setting), r in ranks.items():
-        ref = ranks[(lvl, "black", "cls")]
         row = {"level": lvl, "query": qt, "setting": setting}
         for k in KS:
-            a, b = found(r, k), found(ref, k)
-            d = a - b
-            lo, hi = np.percentile(d[boot].mean(1) * 100, [2.5, 97.5])
-            row |= {
-                f"R@{k}": round(100 * a.mean(), 1),
-                f"vs_black_cls@{k}": round(100 * d.mean(), 1),
-                f"ci@{k}": f"[{lo:+.1f}, {hi:+.1f}]",
-            }
+            row[f"R@{k}"] = round(100 * found(r, k).mean(), 1)
+        for name, ref_qt in refs:
+            ref = ranks[(lvl, ref_qt, "cls")]
+            for k in KS:
+                d = found(r, k) - found(ref, k)
+                lo, hi = np.percentile(d[boot].mean(1) * 100, [2.5, 97.5])
+                row[f"vs_{name}@{k}"] = round(100 * d.mean(), 1)
+                row[f"ci_{name}@{k}"] = f"[{lo:+.1f}, {hi:+.1f}]"
         rows.append(row)
-    with open(OUT / "results.csv", "w", newline="") as f:
+    np.savez(
+        out / "ranks.npz",
+        image_ids=np.array(q_ids),
+        **{"|".join(key): r for key, r in ranks.items()},
+    )
+    with open(out / "results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
-    (OUT / "summary.json").write_text(
+    (out / "summary.json").write_text(
         json.dumps({"hidden_patch_share": hidden_share, "rows": rows}, indent=2)
     )
     print(
         "\nhidden patch share (any rule):",
         {k: round(v, 3) for k, v in hidden_share.items()},
     )
-    for lvl in LEVELS:
-        print(
-            f"\n{lvl}:  query/setting               R@1   R@10  R@100   R@10 vs black [CLS]"
-        )
+    for lvl in levels:
+        head = "   R@10 vs black [CLS]"
+        if len(refs) > 1:
+            head += "      R@10 vs FLUX [CLS]"
+        print(f"\n{lvl}:  query/setting               R@1   R@10  R@100{head}")
         for r in rows:
             if r["level"] == lvl:
-                print(
+                line = (
                     f"  {r['query']:<11} {r['setting']:<13} {r['R@1']:5.1f} {r['R@10']:6.1f}"
-                    f" {r['R@100']:6.1f}   {r['vs_black_cls@10']:+5.1f} {r['ci@10']}"
+                    f" {r['R@100']:6.1f}"
                 )
+                for name, _ in refs:
+                    line += f"   {r[f'vs_{name}@10']:+5.1f} {r[f'ci_{name}@10']}"
+                print(line)
 
 
 if __name__ == "__main__":
