@@ -22,8 +22,8 @@ Black, Keshavarz & Souvenir, *Evaluation of Image Inpainting for Classification 
 ## Evaluation protocol
 
 - The Hotels-50K protocol: test hotels also appear in the training split, and the gallery is drawn from training photos. Training on any training-split photo is allowed. Training, tuning or model selection on test queries, their occlusion masks, or anything derived from them is not.
-- Splits: training, development queries (for tuning) and **held-out test queries**. The exact query and gallery split is still to come from Gihwan.
-- Scoring uses Gihwan's evaluation code, so new numbers are comparable with the baselines.
+- Splits: training, development queries (for tuning) and **held-out test queries**. The exact query and gallery split is still to come from the baselines author.
+- Scoring uses the baselines author's evaluation code, so new numbers are comparable with the baselines.
 - Test results are computed once per finished method, at most 3 times per study, and every run is reported, not just the best seed.
 - Report R@1 and R@10 (and R@100 where R@1 is low), with a paired bootstrap over queries against FLUX + the same encoder. With 2,000 queries the 95% interval on an R@1 near 30% is about ±2 points.
 - _Proposed, not yet set up:_ test queries and scoring code kept outside the training environment, with the eval code checked against a stored hash.
