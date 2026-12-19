@@ -9,6 +9,9 @@ so only hole pixels come from FLUX.
   fill      inpaint_inputs/<level>/{images,masks} -> raw/flux_fill/<level>/  (resumable)
   finalize  composite into the occluded image   -> queries/flux_fill/<level>/ + manifest.csv
 
+--seeds 1,2,3,4 makes extra fills of the same queries (stage 1.5: several fills per query).
+Seed 0 keeps the names above; seed k writes raw/flux_fill_s<k>/ and queries/flux_fill_s<k>/.
+
 Paths are under <DATA_ROOT>/dev/. Levels run in the order given (default high, medium, low).
 """
 
@@ -31,16 +34,24 @@ os.environ.setdefault("HF_HUB_CACHE", str(DATA_ROOT / "models"))
 
 DEV = DATA_ROOT / "dev"
 INP = DEV / "inpaint_inputs"
-RAW = DEV / "raw" / "flux_fill"
-Q = DEV / "queries" / "flux_fill"
 PROMPT = "an empty hotel room"
 
 
+def name(seed: int) -> str:
+    return "flux_fill" if seed == 0 else f"flux_fill_s{seed}"
+
+
+def raw_dir(seed: int) -> Path:
+    return DEV / "raw" / name(seed)
+
+
+def query_dir(seed: int) -> Path:
+    return DEV / "queries" / name(seed)
 def size(w: int, h: int) -> tuple[int, int]:
     return (768, 576) if w >= h else (576, 768)
 
 
-def fill(levels, steps, guidance, seed, limit, reverse=False) -> None:
+def fill(levels, steps, guidance, seeds, limit, reverse=False) -> None:
     import torch
     from diffusers import FluxFillPipeline
 
@@ -48,8 +59,8 @@ def fill(levels, steps, guidance, seed, limit, reverse=False) -> None:
         "black-forest-labs/FLUX.1-Fill-dev", torch_dtype=torch.bfloat16
     ).to("cuda")
     pipe.set_progress_bar_config(disable=True)
-    for lvl in levels:
-        src, dst = INP / lvl, RAW / lvl
+    for seed, lvl in [(s, lvl) for s in seeds for lvl in levels]:
+        src, dst = INP / lvl, raw_dir(seed) / lvl
         dst.mkdir(parents=True, exist_ok=True)
         files = sorted((src / "images").glob("*.png"))
         if limit:
@@ -83,13 +94,14 @@ def fill(levels, steps, guidance, seed, limit, reverse=False) -> None:
                 rate = (time.time() - t0) / done
                 left = (len(files) - n - 1) * rate / 60
                 print(
-                    f"{lvl}: {n + 1}/{len(files)}  {rate:.1f} s/img  ~{left:.0f} min left in level",
+                    f"seed {seed} {lvl}: {n + 1}/{len(files)}  {rate:.1f} s/img  ~{left:.0f} min left in level",
                     flush=True,
                 )
 
 
-def finalize(levels) -> None:
-    for lvl in levels:
+def finalize(levels, seeds) -> None:
+    for seed, lvl in [(s, lvl) for s in seeds for lvl in levels]:
+        RAW, Q = raw_dir(seed), query_dir(seed)
         with open(DEV / "queries" / "black" / lvl / "manifest.csv") as f:
             rows = list(csv.DictReader(f))
         out_rows = []
@@ -112,7 +124,7 @@ def finalize(levels) -> None:
             w = csv.writer(f, lineterminator="\n")
             w.writerow(["image_id", "path", "hole"])
             w.writerows(out_rows)
-        print(f"{lvl}: composited {len(out_rows)}")
+        print(f"seed {seed} {lvl}: composited {len(out_rows)}")
 
 
 def main() -> None:
@@ -121,7 +133,7 @@ def main() -> None:
     ap.add_argument("--levels", default="high,medium,low")
     ap.add_argument("--steps", type=int, default=28)
     ap.add_argument("--guidance", type=float, default=30.0)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seeds", default="0", help="comma list; 0 is Gihwan's setting")
     ap.add_argument(
         "--limit", type=int, default=0, help="first N per level (timing test)"
     )
@@ -130,10 +142,11 @@ def main() -> None:
     )
     args = ap.parse_args()
     levels = args.levels.split(",")
+    seeds = [int(s) for s in args.seeds.split(",")]
     if args.cmd == "fill":
-        fill(levels, args.steps, args.guidance, args.seed, args.limit, args.reverse)
+        fill(levels, args.steps, args.guidance, seeds, args.limit, args.reverse)
     else:
-        finalize(levels)
+        finalize(levels, seeds)
 
 
 if __name__ == "__main__":

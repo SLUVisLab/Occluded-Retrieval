@@ -18,7 +18,8 @@ from the query's hotel, within the top 100. Paired bootstrap (10,000 resamples) 
 black-mask [CLS] query at the same level.
 
 Writes <DATA_ROOT>/stage1/<run>/{results.csv, summary.json, ranks.npz}; gallery vectors are
-cached in <DATA_ROOT>/stage1/s1-01/. With flux_fill among the query types, every row is also
+cached in <DATA_ROOT>/stage1/s1-01/. --save-embeddings also writes the query vectors
+(q_<level>_<qtype>.npz), used by s1-04. With flux_fill among the query types, every row is also
 compared against the FLUX-filled [CLS] query.
 """
 
@@ -157,6 +158,11 @@ def main() -> None:
     ap.add_argument("--run", default="s1-01")
     ap.add_argument("--levels", default=",".join(LEVELS))
     ap.add_argument("--qtypes", default=",".join(QTYPES))
+    ap.add_argument(
+        "--save-embeddings",
+        action="store_true",
+        help="also write q_<level>_<qtype>.npz (query vectors per setting)",
+    )
     args = ap.parse_args()
     levels, qtypes = args.levels.split(","), args.qtypes.split(",")
     assert "black" in qtypes, "black is the reference"
@@ -195,6 +201,12 @@ def main() -> None:
                 enc, [m[i]["path"] for i in q_ids], [m[i]["hole"] for i in q_ids]
             )
             hidden_share[lvl] = float(hf.mean())
+            if args.save_embeddings:
+                np.savez(
+                    out / f"q_{lvl}_{qt}.npz",
+                    image_ids=np.array(q_ids),
+                    **{k: v.half().cpu().numpy() for k, v in vecs.items()},
+                )
             for setting, v in vecs.items():
                 g = g_cls if setting in ("cls", "vt_cls") else g_pool
                 ranks[(lvl, qt, setting)] = first_hit_ranks(v, g, q_hotel, g_hotel)
