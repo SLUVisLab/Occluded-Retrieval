@@ -38,6 +38,15 @@ gallery: unchanged frozen hotel-encoder vectors
 | Selection | Held-out hotels with pasted silhouettes only. Never on dev |
 | Check | The training silhouettes' area spread should roughly span the dev split's `low` to `high` medians (1.0%, 14.0%, 26.4%); nothing is tuned to them |
 
+## Implementation choices (2026-12-19, made while building; jmacd867 approved the first)
+
+- **Silhouette size by area, not height.** The agreed "height 20 to 85%" rule gave a median of 5.6% of the photo and almost never `high`-level sizes (dev `high` median 26.4%), because the silhouettes are thin. Each silhouette now covers a log-uniform 0.5% to 50% of the photo (height capped at 95%, widened beyond that): about a third of holes are `low`-sized, a quarter `medium`, a sixth `high`. Approved with the check-in grid.
+- **Held-out queries** get one fixed silhouette covering 15% to 45% (about `high`), black. With 5% to 40% the frozen encoder lost only 3.6 R@10 points (too little to separate checkpoints); now clean 39.6 / 54.6, occluded 34.4 / 49.4 (R@1 / R@10). The clean numbers equal the baselines author's training log exactly.
+- **Random batches**, without the baselines author's look-alike batches.
+- **The occlusion-trained encoder** uses the same asymmetric losses as the other methods (distillation + retrieval against the frozen clean vectors), with the whole encoder trainable (backbone lr 1e-5, head 1e-4, as theirs), so it differs from the predictor only in getting no mask and no predictor. It is not their script run as is, which would change the gallery side too.
+- **The mask-token adapter** trains on distillation + retrieval (no patch-feature term), LoRA rank 128: 7.1M trainable vs the predictor's 7.7M.
+- Code: [`experiments/stage2/`](../../experiments/stage2/); `check_model.py` verifies that blocking hidden patches as attention keys equals removing them, and that every method with nothing hidden reproduces the frozen encoder.
+
 ## Evaluation
 
 Dev split (1,000 queries, `low`, `medium`, `high`), black-mask and white-mask queries, same metric and paired bootstrap as stage 1. Test (the baselines author's 2,000 queries) only at the end, within the 3-score limit.

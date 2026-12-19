@@ -3,9 +3,10 @@
 Each path is read from an environment variable, or else from `<DATA_ROOT>/paths.env`
 (gitignored, one `NAME=/path` per line). Names used:
 
-- INPAINT_RETRIEVAL_DIR: The baselines author's inpaint-retrieval project (manifests, results, `ipr/`)
+- INPAINT_RETRIEVAL_DIR: the baselines author's inpaint-retrieval project (manifests, results, `ipr/`)
 - H50K_TEST_DIR: the Hotels-50K test set (`unoccluded/`, `{low,medium,high}_occlusions/`)
-- IPR_OUTPUTS_DIR: The baselines author's generated query conditions (`queries/<condition>/<level>/`)
+- IPR_OUTPUTS_DIR: the baselines author's generated query conditions (`queries/<condition>/<level>/`)
+- H50K_DATA_DIR: the full Hotels-50K dataset (`input/dataset/*.csv`, `images/train/`)
 """
 
 from __future__ import annotations
