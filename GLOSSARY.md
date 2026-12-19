@@ -13,7 +13,7 @@ The set of photos a query is ranked against.
 _Avoid_: database, index
 
 **Occlusion mask**:
-The region of a query photo that is hidden, given as a person-shaped silhouette from MS-COCO that comes with the dataset.
+The region of a query photo that is hidden. In Hotels-50K it is a person-shaped silhouette from MS-COCO that comes with the dataset; in TraffickCam the investigator draws it, and it travels with the query as a separate input.
 _Avoid_: mask (on its own), hole, censored region
 
 **Occlusion level**:
@@ -28,6 +28,10 @@ _Avoid_: masked query, censored query
 An occluded query with the hidden region set to black; the floor baseline.
 _Avoid_: black fill, masked photo, masked_black
 
+**White-mask query**:
+An occluded query with the hidden region set to white, as the TraffickCam app shows it.
+_Avoid_: white fill, masked_white
+
 **Filled query**:
 An occluded query after an inpainter has filled the hidden region.
 _Avoid_: inpainted photo, restored photo
@@ -35,6 +39,10 @@ _Avoid_: inpainted photo, restored photo
 **Clean query**:
 The original, unoccluded query photo; the ceiling baseline, the most any fill can reach under a given encoder.
 _Avoid_: clean photo, uncensored photo, original
+
+**Dev split**:
+Queries used to try out and choose settings, drawn from hotels that no test query belongs to, so that choosing never touches the test set.
+_Avoid_: validation set, val, tuning set
 
 ## Filling
 
@@ -59,8 +67,16 @@ A prompt naming the scene as a whole, such as "hotel room".
 A prompt naming specific objects from the team's fixed object list, such as headboard, carpet or wall art.
 
 **Mask-aware pooling**:
-Using the occlusion mask inside the encoder to leave out or down-weight hidden patches; the mask-based alternative to steering.
+Building the summary vector from the visible patches only, averaging the encoder's output for each patch the occlusion mask leaves visible; a mask-based alternative to steering.
 _Avoid_: steering, token masking
+
+**Visible-token encoding**:
+Removing the hidden patches before the encoder runs, so it never sees the occlusion mask's region at all; a mask-based alternative to steering.
+_Avoid_: token dropping, masking (on its own)
+
+**Mask-conditioned adapter**:
+A small trained add-on that gives a frozen encoder the occlusion mask as an extra input, trained so that an occluded query's vector lands near its clean query's vector.
+_Avoid_: mask steering, mask prompt
 
 **Mosaic**:
 Four photos stitched into a 2×2 grid, so that no single photo's main object dominates and a prompt has to pick one out.

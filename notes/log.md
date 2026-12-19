@@ -2,6 +2,33 @@
 
 Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 
+## 2026-12-18 (overnight, Claude alone; jmacd867 approved the jobs)
+
+- **s1-03:** The baselines author's hotel-trained DINOv3 on the dev split. At `high`, FLUX (40.9 R@10) is significantly ahead of mask-aware pooling (38.3) and visible-token encoding (36.5); black-mask 34.2, clean 44.5. This reverses the plain-DINOv2 picture; plain DINOv3 shows no difference either way, so it is the hotel training. Dev numbers match the baselines author's test numbers for clean and black-mask (R@1 32.0 / 20.7 vs 32.3 / 20.2).
+- **s1-03b:** hiding a patch only when more than half of it is hole does not change that.
+- **s1-05:** combining FLUX's and visible-token encoding's rankings per query gives no significant gain.
+- **s1-04** (several FLUX fills per query; 4,000 extra fills, ~7.7 A100-hours): the seed barely changes average results (hotel encoder R@10 40.8 to 41.3) but flips about 1 query in 10; the mean of 5 fills adds +0.7 R@10 (+1.2 with mask-aware pooling); disagreement between fills predicts misses better than mask area (AUROC 0.60 vs 0.52).
+
+## 2026-12-18 (afternoon)
+
+- **Moved to gpu3** (2× A100 80GB, 4× RTX A4000). Stage 0 repeated there with identical results; data, weights and outputs now live in the repo's gitignored `data/` folder. The baselines author's project and his copy of the Hotels-50K test set are readable on gpu3 (paths in the gitignored `data/paths.env`, read by `experiments/local_paths.py`).
+- **The WashU collaborator's message** (Slack): (1) fix the information loss inside the model rather than by editing the photo; the mask itself can be the steering signal, and inpainting adds a synthetic-to-real gap. He guessed modern inpainters help in easy settings because photos look newer. (2) Inpainting is uncertain: different fills of the same hole can disagree, and that uncertainty could inform the representation.
+- **austin-carnahan, on production TraffickCam:** the backend receives the photo with the hidden region erased to white **plus a separate mask**. A custom inpainter built some years ago fills it, by default, and the filled photo is searched. Victim pixels never leave the investigator's browser. Investigators are believed to hide only victims; austin-carnahan suggested erasing clutter (clothes, luggage) might also focus results. No aggregate mask statistics exist (99% sure); worth asking the wider TCAM team.
+- **jmacd867 showed the app's masking tools:** Select (click an object to hide it), Brush, crop, rotate, and brightness/contrast/saturation filters.
+- **Checked "filled beats clean at low occlusion":** it is file compression, not inpainting ([`results/clean-reference-check.md`](results/clean-reference-check.md)). The baselines author had found the issue first and made `true_paste`. Across all levels, no composited fill beats the real pixels. The baselines author's 2026-12-11 daily update relays the WashU collaborator's idea as high-quality *filled regions* helping encoders trained on older data; that version is not supported, since no filled region beats the real pixels. jmacd867 asked the WashU collaborator to confirm. The same update records the WashU collaborator suggesting the test also be run with the ResNet50 that TraffickCam deploys.
+- **Visible-token encoding checked on VOC mosaics:** works exactly, but no advantage over filling on plain DINOv2 ([`results/steervit-stage0.md`](results/steervit-stage0.md), step 4).
+- **Decisions (jmacd867):**
+  - Q1: add mask-aware pooling and visible-token encoding as rows in the stage-1 grid.
+  - Q2: stage 2 trains a **mask-conditioned adapter** (no object labels needed), with text prompts as a second arm.
+  - Q3: we test the WashU collaborator's "looks newer" idea ourselves (the baselines author is away until January). The CPU checks answer it for filled regions, which is the version the baselines author's 2026-12-11 update relays; whole-photo regeneration is untested and lower priority.
+  - Q4: uncertainty across several FLUX fills per query becomes a stage 1.5 add-on on a dev subset.
+  - D1 to D6: a **dev split** of 1,000 hotel-disjoint TraffickCam test images (one per hotel, seed 20261218, official masks), `true_paste` as the clean query, query types `true_paste`, black, white and FLUX (plus the production inpainter if available), built with the baselines author's pipeline code. Only an id-only manifest goes in git, because the repo is public.
+- **s1-01** (dev, plain DINOv2, no prompt): at `high`, mask-aware pooling and pooled visible-token encoding nearly close the gap from the black-mask query to the clean query (R@10 5.4 → 7.3 / 7.7, clean 7.8). See `runs/steerable-vit/RUNS.md`.
+- FLUX.1-Fill-dev weights downloaded to `data/models` (gated licence accepted by jmacd867).
+- **s1-02** (dev, `high`): FLUX-filled [CLS] R@10 6.2 vs black-mask 5.3; mask-aware pooling 7.3 and pooled visible-token encoding 7.7 match or beat FLUX without inpainting (not significant on 1,000 queries); clean 7.7. [`results/steervit-stage1.md`](results/steervit-stage1.md).
+- **s1-02, all levels:** dev FLUX fills done for `low` and `medium` (about 5.5 A100-hours for all 3,000). No setting differs at `low` or `medium`; only `high` separates. At `high`, pooled visible-token encoding and FLUX succeed on different queries (45 vs 25 queries only one of them finds; 891 of 1,000 missed by both and by black [CLS]). Example panels in `data/stage1/examples/` (not in git).
+- Built the dev split: [`experiments/stage1/build_dev_split.py`](../experiments/stage1/build_dev_split.py). Its mask areas match the baselines author's 2,000 queries (median 1.0%, 14.0%, 26.4% vs 1.0%, 14.2%, 27.0%).
+
 ## 2026-12-18
 
 - Design session for the steering study (jmacd867 with Claude). Decisions, recorded in [`status.md`](status.md) and [`plan.md`](plan.md):

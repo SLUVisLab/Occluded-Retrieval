@@ -10,7 +10,7 @@ Black, Keshavarz & Souvenir, *Evaluation of Image Inpainting for Classification 
 
 1. **Baselines** _(done)_: pre-trained inpainters × encoders × datasets. See [`results/`](results/).
 2. **Bounds**: the black-mask query is the floor, the clean query is the ceiling, and the best inpainter per query is an oracle ceiling for "pick a better off-the-shelf inpainter".
-3. **Steering, stage 1** _(next)_: SteerViT's released DINOv2 adapter. 3 queries (black-mask, FLUX-filled, clean) × 3 settings (no prompt, generic prompt, descriptive prompt). Measure retrieval and whether [CLS] attention moves off the occluded region. Spec: `notes/specs/steervit-stage1.md` on the `steervit-stage1-spec` branch.
+3. **Steering, stage 1** _(next)_: SteerViT's released DINOv2 adapter. 3 queries (black-mask, FLUX-filled, clean) × 3 settings (no prompt, generic prompt, descriptive prompt). Measure retrieval and whether [CLS] attention moves off the occluded region. Spec: [`specs/steervit-stage1.md`](specs/steervit-stage1.md).
 4. **Steering, stage 2** _(only if stage 1 shows attention moving off the occluded region)_: train our own SteerViT adapter on the hotel-trained DINOv3, using mosaics built from the team's single-object labeled images. Start with a pilot of about 20 GPU-hours.
 5. **Mask-aware pooling**: drop or down-weight occluded patches inside the encoder. This is the mask-based comparison for steering.
 6. **Encoder-only baseline**: train the retrieval model on occluded queries with no inpainter, so the encoder learns to ignore the hidden region. Joint training has to beat this, or the inpainter adds cost for nothing.
