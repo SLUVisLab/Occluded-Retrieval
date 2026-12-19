@@ -7,7 +7,7 @@ Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 - **s1-03:** Gihwan's hotel-trained DINOv3 on the dev split. At `high`, FLUX (40.9 R@10) is significantly ahead of mask-aware pooling (38.3) and visible-token encoding (36.5); black-mask 34.2, clean 44.5. This reverses the plain-DINOv2 picture; plain DINOv3 shows no difference either way, so it is the hotel training. Dev numbers match Gihwan's test numbers for clean and black-mask (R@1 32.0 / 20.7 vs 32.3 / 20.2).
 - **s1-03b:** hiding a patch only when more than half of it is hole does not change that.
 - **s1-05:** combining FLUX's and visible-token encoding's rankings per query gives no significant gain.
-- **s1-04** (several FLUX fills per query) started on both A100s.
+- **s1-04** (several FLUX fills per query; 4,000 extra fills, ~7.7 A100-hours): the seed barely changes average results (hotel encoder R@10 40.8 to 41.3) but flips about 1 query in 10; the mean of 5 fills adds +0.7 R@10 (+1.2 with mask-aware pooling); disagreement between fills predicts misses better than mask area (AUROC 0.60 vs 0.52).
 
 ## 2026-12-18 (afternoon)
 

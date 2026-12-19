@@ -60,7 +60,32 @@ Per query, the FLUX-filled query's ranking was combined with the black-mask quer
 
 ## Several FLUX fills per query (s1-04)
 
-_Running overnight 2026-12-18: four more FLUX fills (seeds 1 to 4) for the 1,000 `high` dev queries._
+Four more FLUX fills (seeds 1 to 4, otherwise Gihwan's settings) of the 1,000 `high` dev queries, so each query has 5. R@10 in %:
+
+| | Hotel DINOv3 | Plain DINOv3 | Plain DINOv2 |
+| --- | --- | --- | --- |
+| Black-mask query | 34.2 | 7.6 | 5.3 |
+| One fill, seeds 0-4 (min to max) | 40.8 to 41.3 | 9.7 to 10.5 | 6.0 to 6.3 |
+| Mean of the 5 fills' vectors | 41.7 (+0.7 [−0.3, +1.7] vs seed 0) | 10.9 (+0.7 [+0.1, +1.4]) | 6.0 (−0.3 [−1.0, +0.4]) |
+| Mean of the 5 fills, mask-aware pooling | 41.8 (+1.2 [+0.3, +2.2] vs seed 0, same readout) | 11.0 (+0.4 [−0.1, +1.0]) | 6.3 (+0.0 [−0.4, +0.4]) |
+| Found by at least one / by all 5 single fills | 45.9 / 36.4 | 12.3 / 8.1 | 8.2 / 4.7 |
+| Clean (`true_paste`) | 44.5 | 11.7 | 7.7 |
+
+Plain DINOv2 uses [CLS] for "one fill"; the DINOv3 models use their own vector. Scored from saved embeddings in fp32 (CPU), so a row can differ by up to 0.2 from the GPU fp16 tables (ties).
+
+**Disagreement between fills** (mean pairwise cosine of the 5 fills' own vectors) as a warning that a query will be missed, measured by AUROC for "seed-0 fill not found in the top 10":
+
+| | Hotel DINOv3 | Plain DINOv3 | Plain DINOv2 |
+| --- | --- | --- | --- |
+| Low agreement predicts a miss | 0.60 | 0.61 | 0.62 |
+| Larger mask area predicts a miss (baseline) | 0.52 | 0.54 | 0.50 |
+| R@10 by agreement quartile, lowest to highest | 28.0, 37.2, 49.6, 49.2 | 6.4, 9.2, 10.0, 15.2 | 3.6, 4.8, 7.6, 9.2 |
+
+**What it says:**
+- **The seed hardly matters on average:** one fill's R@10 varies by only 0.5 point across seeds on the hotel encoder. Gihwan's single seed-0 numbers are representative.
+- **But it matters for individual queries:** about 1 query in 10 is found with some seeds and missed with others (45.9% found by at least one fill, 36.4% by all five).
+- **Averaging 5 fills helps a little, at 5× the FLUX cost:** +0.7 R@10 on the hotel encoder (not significant), +1.2 with mask-aware pooling (significant, small), +1.7 at R@100 (57.5 → 59.2). It closes 73% of the black-to-clean gap instead of 65%.
+- **Disagreement between fills is a usable warning, better than the mask's size.** Queries whose fills disagree most are found far less often (28% vs about 49% in the top half on the hotel encoder), and agreement predicts a miss better than mask area does (AUROC 0.60 vs 0.52). It is modest on its own; it could tell an investigator when a result is unreliable.
 
 ## Plain DINOv2, all levels at a glance (s1-02)
 
