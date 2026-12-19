@@ -46,7 +46,8 @@ _Last updated: 2026-12-18_
 
 ## Next
 
-- [ ] Stage 2: settle round 3 (patch-hidden rule, order of work, prompt list), then build per [`specs/stage2.md`](specs/stage2.md).
+- [ ] Stage 2, per [`specs/stage2.md`](specs/stage2.md): step 1 (training silhouettes, training-time measurement) in progress.
+- [ ] Text prompts on dev: list approved; run on a night jmacd867 picks.
 
 - [x] Find the baselines author's evaluation code, split and filled queries on gpu3 (read-only to us; paths in `data/paths.env`).
 - [x] Define dev and test: test = the baselines author's 2,000 queries; dev = 1,000 hotel-disjoint queries (built).

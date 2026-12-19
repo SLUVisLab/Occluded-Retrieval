@@ -1,6 +1,6 @@
 # Stage 2: feature-space inpainting on the hotel-trained encoder
 
-_Status: draft, 2026-12-19. Owner: jmacd867. Decisions from the stage-2 design rounds (Q1 to Q19, see `notes/log.md`); background in [ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md) and [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md). Terms follow [`GLOSSARY.md`](../../GLOSSARY.md)._
+_Status: agreed, 2026-12-19 (design rounds 1 to 3). Owner: jmacd867. Decisions from the stage-2 design rounds (Q1 to Q19, see `notes/log.md`); background in [ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md) and [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md). Terms follow [`GLOSSARY.md`](../../GLOSSARY.md)._
 
 ## Question
 
@@ -21,6 +21,7 @@ occluded photo + occlusion mask
 gallery: unchanged frozen hotel-encoder vectors
 ```
 
+- **Hidden patch:** any pixel in the dilated hole, for training and evaluation alike (Q20). "More than half" is one ablation row.
 - **k** is compared over {4, 8, 12} on the held-out hotels. k = 12 is "predict the final features and pool" (the simplest version, an ablation for free).
 - **Predictor:** about 4 transformer blocks, narrower than the encoder (MAE-decoder style), about 10 to 20M trainable parameters. Encoder and head frozen. LoRA on the later frozen blocks is a second variant, tried only if the predictor plateaus.
 - The encoder never sees hole pixels, so the hole's fill cannot leak in.
@@ -61,7 +62,7 @@ No GPU-hour cap. Any single job finishes within 48 h; at most both A100s plus tw
 
 ## Side experiment: text prompts on dev (parked)
 
-Draft prompts for SteerViT's DINOv2 adapter, from OpenHotels' 18 object types. Nothing runs until jmacd867 approves the list.
+Prompts for SteerViT's DINOv2 adapter, from OpenHotels' 18 object types. **Approved as is by jmacd867, 2026-12-19 (Q22)**; runs on dev on a night jmacd867 picks. "Everything except the person" is left out on purpose: text encoders handle negation badly.
 
 | Id | Kind | Prompt |
 | --- | --- | --- |
@@ -76,8 +77,12 @@ Draft prompts for SteerViT's DINOv2 adapter, from OpenHotels' 18 object types. N
 | D6 | descriptive | the desk, chair and TV |
 | D7 | descriptive | the bathroom sink, mirror and shower |
 
-## Open (round 3)
+## Order of work (Q21)
 
-- Patch-hidden rule for training and evaluation.
-- Order of work and the check-ins with jmacd867.
-- Approval of the prompt list.
+1. Download the training silhouettes; measure how long the baselines author's encoder training took, to size runs.
+2. Silhouette-pasting pipeline. **Check-in: a grid of pasted training photos shown to jmacd867 before anything trains.**
+3. The two baselines: occlusion-trained encoder, mask-token adapter.
+4. Predictor at k = 12, 8, 4, selected on the held-out hotels. **Check-in: held-out results before dev.**
+5. Dev comparison against FLUX; write-up.
+
+Everything else runs without waiting, overnight included.
