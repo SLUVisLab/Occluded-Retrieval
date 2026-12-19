@@ -19,6 +19,7 @@ Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 - **s1-01** (dev, plain DINOv2, no prompt): at `high`, mask-aware pooling and pooled visible-token encoding nearly close the gap from the black-mask query to the clean query (R@10 5.4 → 7.3 / 7.7, clean 7.8). See `runs/steerable-vit/RUNS.md`.
 - FLUX.1-Fill-dev weights downloaded to `data/models` (gated licence accepted by Jimmy).
 - **s1-02** (dev, `high`): FLUX-filled [CLS] R@10 6.2 vs black-mask 5.3; mask-aware pooling 7.3 and pooled visible-token encoding 7.7 match or beat FLUX without inpainting (not significant on 1,000 queries); clean 7.7. [`results/steervit-stage1.md`](results/steervit-stage1.md).
+- **s1-02, all levels:** dev FLUX fills done for `low` and `medium` (about 5.5 A100-hours for all 3,000). No setting differs at `low` or `medium`; only `high` separates. At `high`, pooled visible-token encoding and FLUX succeed on different queries (45 vs 25 queries only one of them finds; 891 of 1,000 missed by both and by black [CLS]). Example panels in `data/stage1/examples/` (not in git).
 - Built the dev split: [`experiments/stage1/build_dev_split.py`](../experiments/stage1/build_dev_split.py). Its mask areas match Gihwan's 2,000 queries (median 1.0%, 14.0%, 26.4% vs 1.0%, 14.2%, 27.0%).
 
 ## 2026-12-18
