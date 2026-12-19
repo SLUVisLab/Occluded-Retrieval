@@ -30,16 +30,18 @@ _Last updated: 2026-12-18_
 
 ## Decided
 
+- **Stage 2 starts now, text prompts parked** (2026-12-19). The stage-1 gate is dropped: plain-encoder results did not carry over to the hotel encoder. Stage 2 trains a query-side, mask-conditioned module on the hotel DINOv3 whose main claim is to match or beat FLUX without inpainting; the contribution is **feature-space inpainting**. Decisions in [ADR 0002](../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md) (update) and [ADR 0003](../docs/adr/0003-feature-space-inpainting.md). Text prompts may still run on dev as a side experiment.
+
 - **Steering first.** Evaluate steering before jointly training the inpainter and the retrieval model. The baselines author said the fine-tuning result strengthens the case for it (previously discussed with the WashU collaborator), and abby621 agreed (Slack, 2026-12-17). abby621 is still interested in joint training afterwards.
 - **Steering means SteerViT**: a text prompt changes what a frozen ViT's summary vector is about. **Mask-aware pooling and visible-token encoding are full rows in the stage-1 grid** (Q1, 2026-12-18), not side comparisons.
 - **Stage 2 trains a mask-conditioned adapter** (Q2, 2026-12-18): the occlusion mask is an extra input, trained so the occluded query's vector lands near its clean query's. It needs no object labels. Text prompts are a second arm. See [ADR 0002](../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md).
 - **Clean query = `true_paste`** for every Hotels-50K comparison.
 - **Dev split** (D1 to D6, 2026-12-18): 1,000 TraffickCam test images from gallery hotels that none of the baselines author's 2,000 test queries belong to, one per hotel, seed 20261218, official masks. Query types: `true_paste`, black, white, FLUX, and the production inpainter if we can get it.
 - **Later add-ons:** uncertainty across several FLUX fills per query (stage 1.5, Q4). Erasing clutter as well as victims is a possible later idea (austin-carnahan).
-- **Two stages** (2026-12-18). Stage 1 uses SteerViT's released, research-only DINOv2 ViT-B/14 adapter. Stage 2 trains our own adapter on the hotel-trained DINOv3, only if stage 1 shows prompts move attention off the occluded region. No SteerViT adapter exists for DINOv3. See [ADR 0001](../docs/adr/0001-steering-stage-1-on-dinov2.md).
+- **Two stages** (2026-12-18). Stage 1 uses SteerViT's released, research-only DINOv2 ViT-B/14 adapter. Stage 2 trains our own adapter on the hotel-trained DINOv3 (the stage-1 gate was dropped on 2026-12-19, see above). No SteerViT adapter exists for DINOv3. See [ADR 0001](../docs/adr/0001-steering-stage-1-on-dinov2.md).
 - **Prompts are fixed for the whole dataset** and applied to query and gallery alike. At most about 10, chosen on dev, all reported.
 - **Evaluation:** the Hotels-50K protocol. Training on any training-split photo, gallery photos included, is allowed. Training, tuning or model selection on test queries or their masks is not. Test is scored at most 3 times for the whole steering study, with a paired bootstrap against FLUX + the same encoder.
-- **Compute:** gpu3 since 2026-12-18 (2× A100 80GB, 4× RTX A4000 16GB). Idle GPUs only, never preempt anyone, keep 2 GPUs free; long jobs go on the A4000s. Cap: 300 GPU-hours, reviewed when spent. FLUX can run here, so we make the dev split's filled queries ourselves; the 2,000 test queries' fills come from the baselines author. (abby-lambda's 2080 Tis were used for stage 0.)
+- **Compute:** gpu3 since 2026-12-18 (2× A100 80GB, 4× RTX A4000 16GB). Idle GPUs only, never preempt anyone, keep 2 GPUs free; long jobs go on the A4000s. No GPU-hour cap since 2026-12-19 (was 300), but don't hold GPUs for weeks. FLUX can run here, so we make the dev split's filled queries ourselves; the 2,000 test queries' fills come from the baselines author. (abby-lambda's 2080 Tis were used for stage 0.)
 - **Data release:** never release dataset photos, or images made from them, to the general public. Government and university compute is fine.
 
 ## Next

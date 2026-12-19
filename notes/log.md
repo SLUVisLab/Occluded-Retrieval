@@ -2,6 +2,13 @@
 
 Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 
+## 2026-12-19
+
+- Merged PR #2 and PR #3 (stage 0, clean-reference check, stage-1 dev results). Stage 2 continues on branch `stage2-design`.
+- Real names replaced by GitHub usernames or role labels across the repo (it is public); local map in gitignored `data/people.env`.
+- **Stage-2 design, round 1 (jmacd867):** skip the stage-1 gate and park text prompts (may run on dev later); main claim = match or beat FLUX + hotel encoder without inpainting; Hotels-50K's released training silhouettes (`people_crops`); hole filled with black or random colours/pixels in training; query side only, gallery frozen; loss = distillation to the clean vector + retrieval loss; select on the baselines author's held-out non-test hotels, dev only for the FLUX comparison; contribution = feature-space inpainting; required baselines = black-mask, FLUX, occlusion-trained encoder without the mask, plain mask token; no GPU-hour cap, within reason. See ADR 0001 update, ADR 0002 update, ADR 0003.
+- Hotels-50K paper (Evaluation Protocol; Results > Models): test occlusions are MS-COCO person silhouettes, the largest up to 85% of image height; training silhouettes are released separately and do not overlap the test ones; the paper trained with silhouette masking (ablation: medium R@10 9.2 → 14.1).
+
 ## 2026-12-18 (overnight, Claude alone; jmacd867 approved the jobs)
 
 - **s1-03:** The baselines author's hotel-trained DINOv3 on the dev split. At `high`, FLUX (40.9 R@10) is significantly ahead of mask-aware pooling (38.3) and visible-token encoding (36.5); black-mask 34.2, clean 44.5. This reverses the plain-DINOv2 picture; plain DINOv3 shows no difference either way, so it is the hotel training. Dev numbers match the baselines author's test numbers for clean and black-mask (R@1 32.0 / 20.7 vs 32.3 / 20.2).
