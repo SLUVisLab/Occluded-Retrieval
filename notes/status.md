@@ -41,10 +41,12 @@ _Last updated: 2026-12-18_
 - **Two stages** (2026-12-18). Stage 1 uses SteerViT's released, research-only DINOv2 ViT-B/14 adapter. Stage 2 trains our own adapter on the hotel-trained DINOv3 (the stage-1 gate was dropped on 2026-12-19, see above). No SteerViT adapter exists for DINOv3. See [ADR 0001](../docs/adr/0001-steering-stage-1-on-dinov2.md).
 - **Prompts are fixed for the whole dataset** and applied to query and gallery alike. At most about 10, chosen on dev, all reported.
 - **Evaluation:** the Hotels-50K protocol. Training on any training-split photo, gallery photos included, is allowed. Training, tuning or model selection on test queries or their masks is not. Test is scored at most 3 times for the whole steering study, with a paired bootstrap against FLUX + the same encoder.
-- **Compute:** gpu3 since 2026-12-18 (2× A100 80GB, 4× RTX A4000 16GB). Idle GPUs only, never preempt anyone, keep 2 GPUs free; long jobs go on the A4000s. No GPU-hour cap since 2026-12-19 (was 300), but don't hold GPUs for weeks. FLUX can run here, so we make the dev split's filled queries ourselves; the 2,000 test queries' fills come from the baselines author. (abby-lambda's 2080 Tis were used for stage 0.)
+- **Compute:** gpu3 since 2026-12-18 (2× A100 80GB, 4× RTX A4000 16GB). Idle GPUs only, never preempt anyone, keep 2 GPUs free; long jobs go on the A4000s. No GPU-hour cap since 2026-12-19 (was 300); any single job finishes within 48 h, at most both A100s plus two A4000s at once, at least 2 GPUs always free. FLUX can run here, so we make the dev split's filled queries ourselves; the 2,000 test queries' fills come from the baselines author. (abby-lambda's 2080 Tis were used for stage 0.)
 - **Data release:** never release dataset photos, or images made from them, to the general public. Government and university compute is fine.
 
 ## Next
+
+- [ ] Stage 2: settle round 3 (patch-hidden rule, order of work, prompt list), then build per [`specs/stage2.md`](specs/stage2.md).
 
 - [x] Find the baselines author's evaluation code, split and filled queries on gpu3 (read-only to us; paths in `data/paths.env`).
 - [x] Define dev and test: test = the baselines author's 2,000 queries; dev = 1,000 hotel-disjoint queries (built).
