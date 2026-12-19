@@ -1,6 +1,6 @@
 # Hotels-50K baselines (R@1, R@10, R@100)
 
-> Imported from `baselines.md` (tables unchanged, one marked note added), posted by Gihwan Jung in `#tcam-inpainting` on 2026-12-17. This is the file shown to Eric during a visit to WashU. It is a copy; the evaluation code is the source of truth. In this file `hotel@K` means recall at K, so `hotel@1` is R@1.
+> Imported from `baselines.md` (tables unchanged, one marked note added), posted by the baselines author in `#tcam-inpainting` on 2026-12-17. This is the file shown to the WashU collaborator during a visit to WashU. It is a copy; the evaluation code is the source of truth. In this file `hotel@K` means recall at K, so `hotel@1` is R@1.
 
 ## Baselines (2k queries, 24.5k-image gallery)
 

@@ -1,35 +1,42 @@
 # Plan
 
-_Last updated: 2026-12-17. Drafted from the project's first write-up and updated with the Slack discussion of 2026-12-17._
+_Last updated: 2026-12-18. Terms follow [`GLOSSARY.md`](../GLOSSARY.md)._
 
 ## Starting point
 
-Black, Keshavarz & Souvenir, *Evaluation of Image Inpainting for Classification and Retrieval* (WACV 2020), showed that filling the hole helps retrieval more than leaving it masked, and that reconstruction quality (PSNR/SSIM) is a poor guide to retrieval quality. We repeat that evaluation with current in-painters and encoders, then try to beat the best off-the-shelf pipeline.
+Black, Keshavarz & Souvenir, *Evaluation of Image Inpainting for Classification and Retrieval* (WACV 2020), showed that filling the hidden region helps retrieval more than leaving it black, and that reconstruction quality (PSNR/SSIM) is a poor guide to retrieval quality. We repeat that evaluation with current inpainters and encoders, then try to beat the best off-the-shelf pipeline.
 
 ## Steps
 
-1. **Baselines** _(done)_: pre-trained in-painters × encoders × datasets. See [`results/`](results/).
-2. **Bounds**: the black mask is the floor, `clean` is the ceiling, and the best in-painter per query is an oracle ceiling for "pick a better off-the-shelf in-painter".
-3. **Steerable ViT** _(next; decided 2026-12-17)_: evaluate a steerable ViT encoder on occluded queries before going further. Details are not written down yet. See [`status.md`](status.md).
-4. **Encoder-only baseline**: train the retrieval model on masked photos with no in-painter, so the encoder learns to ignore the hole. Joint training has to beat this, or the in-painter adds cost for nothing.
-5. **In-painter fine-tuning on synthetic masks**: paste masks onto clean photos to get pairs (masked photo, true photo) for free.
-6. **Joint fine-tuning**: train the in-painter on a retrieval loss (the filled photo's embedding should match the clean photo's embedding and not other hotels'), plus a pixel term so the fill still looks like a room. Then unfreeze the encoder.
+1. **Baselines** _(done)_: pre-trained inpainters × encoders × datasets. See [`results/`](results/).
+2. **Bounds**: the black-mask query is the floor, the clean query is the ceiling, and the best inpainter per query is an oracle ceiling for "pick a better off-the-shelf inpainter".
+3. **Steering, stage 1** _(next)_: SteerViT's released DINOv2 adapter. 3 queries (black-mask, FLUX-filled, clean) × 3 settings (no prompt, generic prompt, descriptive prompt). Measure retrieval and whether [CLS] attention moves off the occluded region. Spec: `notes/specs/steervit-stage1.md` on the `steervit-stage1-spec` branch.
+4. **Steering, stage 2** _(only if stage 1 shows attention moving off the occluded region)_: train our own SteerViT adapter on the hotel-trained DINOv3, using mosaics built from the team's single-object labeled images. Start with a pilot of about 20 GPU-hours.
+5. **Mask-aware pooling**: drop or down-weight occluded patches inside the encoder. This is the mask-based comparison for steering.
+6. **Encoder-only baseline**: train the retrieval model on occluded queries with no inpainter, so the encoder learns to ignore the hidden region. Joint training has to beat this, or the inpainter adds cost for nothing.
+7. **Inpainter fine-tuning on synthetic occlusion**: paste occlusion masks onto clean training photos to get pairs (occluded photo, true photo) for free.
+8. **Joint fine-tuning**: train the inpainter on a retrieval loss (the filled query's embedding should match the clean query's embedding and not other hotels'), plus a pixel term so the fill still looks like a room. Then unfreeze the encoder.
 
-**Success** means beating the best pre-trained pipeline (currently FLUX.1 Fill + hotel-trained DINOv3) and the encoder-only baseline on held-out queries, with a significant difference.
+**Success** for the inpainting work means beating the best pre-trained pipeline (currently FLUX.1 Fill + hotel-trained DINOv3) and the encoder-only baseline on held-out queries, with a significant difference.
 
-## Evaluation protocol (proposed)
+## Evaluation protocol
 
-This is the intended protocol. Check it against what is actually set up before relying on it.
+- The Hotels-50K protocol: test hotels also appear in the training split, and the gallery is drawn from training photos. Training on any training-split photo is allowed. Training, tuning or model selection on test queries, their occlusion masks, or anything derived from them is not.
+- Splits: training, development queries (for tuning) and **held-out test queries**. The exact query and gallery split is still to come from the baselines author.
+- Scoring uses the baselines author's evaluation code, so new numbers are comparable with the baselines.
+- Test results are computed once per finished method, at most 3 times per study, and every run is reported, not just the best seed.
+- Report R@1 and R@10 (and R@100 where R@1 is low), with a paired bootstrap over queries against FLUX + the same encoder. With 2,000 queries the 95% interval on an R@1 near 30% is about ±2 points.
+- _Proposed, not yet set up:_ test queries and scoring code kept outside the training environment, with the eval code checked against a stored hash.
 
-- Splits: training queries, development queries (for tuning) and **held-out test queries**. Nobody tunes on the test queries.
-- The test queries and the scoring code live outside the training environment (a separate eval server or a read-only container mount). The eval code is checked against a stored hash before any result is reported.
-- Test results are computed once per finished method, not once per experiment, and every run is reported, not just the best seed.
-- Report R@1 and R@10, with paired significance tests. With 2,000 queries the 95% interval on an R@1 near 30% is about ±2 points.
+## Future directions
+
+- **Prompt index for TraffickCam.** Precompute steered gallery vectors for a fixed list of prompts (the objects investigators look for), one index per prompt, so a query only needs its own encoding. An unusual prompt not on the list runs a fresh pass. For "this, and also that", search with prompt A, keep a shortlist, re-encode only the shortlist with prompt B, and re-rank. This matters because the production gallery is terabytes and cannot be re-encoded for every new prompt.
+- **Deployment licensing.** SteerViT's DINOv2-base adapter is research-only. A TraffickCam deployment would need SteerViT's commercial adapters or our own.
 
 ## Open questions
 
-- **What exactly is the steerable ViT experiment?** Which model, how it is steered toward the visible region, and what it is compared against.
-- **Joint training through a diffusion model is expensive.** FLUX.1 Fill has about 12B parameters, and backpropagating through many denoising steps is costly. Options: LoRA fine-tuning, backpropagating through only the last few steps, a distilled few-step model, or a feed-forward in-painter (LaMa or MAT) as the jointly trained model.
-- **Does the encoder have to change?** If the encoder is fine-tuned, the whole gallery must be re-embedded. Fine-tuning only the in-painter keeps the gallery embeddings valid.
-- **Will a retrieval-trained in-painter still look like a room?** Trained only on retrieval, it may learn to paint patterns the encoder likes rather than plausible scenes. The pixel term is there to guard against that, and the trade-off should be measured.
-- **Is there enough headroom?** With the hotel-trained encoder, FLUX already closes about 76% of the black-to-clean gap at large masks. See [`status.md`](status.md).
+- **Does a prompt pull attention off a large black region, or toward invented content in a fill?** A diffusion fill may paint a headboard into the hidden region, and steering would then pull attention toward invented content.
+- **Will the stage-2 training data cover small and unusual objects?** The labeled images name one object each and may favor large, obvious ones. A 2×2 mosaic also shrinks each photo, and objects under one 14-pixel patch disappear. Measure the object list and sizes before training, mix mosaic layouts, and report results by object size.
+- **Joint training through a diffusion model is expensive.** FLUX.1 Fill has about 12B parameters and cannot practically run on the lab GPUs. Options: LoRA, backpropagating through only the last few steps, a distilled few-step model, or a feed-forward inpainter (LaMa or MAT) as the jointly trained model.
+- **Does the encoder have to change?** If the encoder is fine-tuned, the whole gallery must be re-embedded.
+- **Will a retrieval-trained inpainter still look like a room?** Trained only on retrieval, it may paint patterns the encoder likes. The pixel term guards against that, and the trade-off should be measured.
