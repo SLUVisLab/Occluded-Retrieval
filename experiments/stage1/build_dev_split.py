@@ -1,15 +1,15 @@
 """Build the stage-1 dev split: hotel-disjoint TraffickCam queries for choosing settings.
 
-Hotels-50K has no validation split, and Finn's 2,000 queries are test queries that stage 1
+Hotels-50K has no validation split, and the baselines author's 2,000 queries are test queries that stage 1
 may only score once. This draws a separate set of queries from test images whose hotels
 are in the gallery but are NOT among the 2,000 query hotels, so no tuning touches a test
 hotel. Rules (decided 2026-12-18, see notes/specs/steervit-stage1.md):
 
 - candidates: Hotels-50K test images with a clean file and official masks at all three
-  levels, whose hotel has gallery images and is not a hotel of Finn's 2k queries
+  levels, whose hotel has gallery images and is not a hotel of the baselines author's 2,000 queries
 - 1,000 images, at most one per hotel, seed 20261218
 - mask area = fraction of pixels the official mask hides (before any dilation), computed
-  exactly as Finn's scripts/build_manifests.py does (commit 1a96979)
+  exactly as the baselines author's scripts/build_manifests.py does (commit 1a96979)
 
 Writes:
 - <DATA_ROOT>/dev/dev_1k.csv: full manifest with paths (gitignored)
@@ -34,7 +34,7 @@ from local_paths import DATA_ROOT, local_path
 SEED = 20261218
 N = 1000
 LEVELS = ("low", "medium", "high")
-FINN = local_path("INPAINT_RETRIEVAL_DIR")  # Gihwan's project: manifests
+IPR_DIR = local_path("INPAINT_RETRIEVAL_DIR")  # the baselines author's project: manifests
 TEST = local_path("H50K_TEST_DIR")  # Hotels-50K test set
 HERE = Path(__file__).resolve().parent
 OUT_FULL = DATA_ROOT / "dev" / "dev_1k.csv"
@@ -64,9 +64,9 @@ def hidden_fraction(mask: Path) -> float:
 
 
 def main() -> None:
-    with open(FINN / "manifests" / "gallery.csv") as f:
+    with open(IPR_DIR / "manifests" / "gallery.csv") as f:
         gallery_hotels = {int(r["hotel_id"]) for r in csv.DictReader(f)}
-    with open(FINN / "manifests" / "queries_2k.csv") as f:
+    with open(IPR_DIR / "manifests" / "queries_2k.csv") as f:
         rows = list(csv.DictReader(f))
     test_ids = {int(r["image_id"]) for r in rows}
     test_hotels = {int(r["hotel_id"]) for r in rows}

@@ -1,8 +1,8 @@
 # Stage 2 trains an adapter conditioned on the occlusion mask, not on text
 
-Stage 2 was going to train a SteerViT-style text adapter on the hotel-trained DINOv3. Two facts changed that. First, the occlusion mask is known at search time: the TraffickCam backend receives the photo erased to white plus a separate mask (Austin, 2026-12-18), and Eric pointed out that the mask itself can be the steering signal. Second, training a text adapter needs to know where each named object is in each photo, and our labelled hotel photos (OpenHotels) carry one GPT-4o label per image, which is what pushed us toward mosaics. A mask-conditioned adapter needs no object labels at all: paste a silhouette or brush mask on a training photo, give the adapter the mask, and train the occluded query's vector to land near the clean photo's vector from the frozen encoder. The labels are free and exact, and the gallery is encoded once with the plain encoder, with no index per prompt.
+Stage 2 was going to train a SteerViT-style text adapter on the hotel-trained DINOv3. Two facts changed that. First, the occlusion mask is known at search time: the TraffickCam backend receives the photo erased to white plus a separate mask (austin-carnahan, 2026-12-18), and the WashU collaborator pointed out that the mask itself can be the steering signal. Second, training a text adapter needs to know where each named object is in each photo, and our labelled hotel photos (OpenHotels) carry one GPT-4o label per image, which is what pushed us toward mosaics. A mask-conditioned adapter needs no object labels at all: paste a silhouette or brush mask on a training photo, give the adapter the mask, and train the occluded query's vector to land near the clean photo's vector from the frozen encoder. The labels are free and exact, and the gallery is encoded once with the plain encoder, with no index per prompt.
 
-**Status:** accepted, 2026-12-18 (Jimmy). Text prompts stay as a second arm.
+**Status:** accepted, 2026-12-18 (jmacd867). Text prompts stay as a second arm.
 
 ## Considered options
 

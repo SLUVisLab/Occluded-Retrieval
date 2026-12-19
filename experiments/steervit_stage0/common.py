@@ -24,7 +24,7 @@ CHECKPOINT = "steervit_dinov2_base.pth"
 EXPECTED_BACKBONE = "vit_base_patch14_dinov2.lvd142m"
 
 # Lab rule: use idle GPUs only and never preempt anyone. Keep this many idle GPUs free for
-# others (one for Austin on abby-lambda; two on gpu3). Override with GPUS_KEPT_FREE.
+# others (one for austin-carnahan on abby-lambda; two on gpu3). Override with GPUS_KEPT_FREE.
 GPUS_KEPT_FREE = int(os.environ.get("GPUS_KEPT_FREE", "2"))
 IDLE_MEMORY_MIB = 500
 

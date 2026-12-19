@@ -1,14 +1,14 @@
-"""Make the dev split's query types, the same way Gihwan's scripts/make_conditions.py does.
+"""Make the dev split's query types, the same way the baselines author's scripts/make_conditions.py does.
 
 For each dev query and occlusion level (base = the dataset's occluded file, as a user would
-hold it; hole = official mask dilated by 5 px, as in Gihwan's ipr/masks.py):
+hold it; hole = official mask dilated by 5 px, as in the baselines author's ipr/masks.py):
 
 - true_paste: the real pixels pasted into the hole of the occluded file (fair clean query)
-- black: the dataset's occluded file itself (Gihwan's masked_black)
+- black: the dataset's occluded file itself (the baselines author's masked_black)
 - white: the occluded file with the hole set to white (as the TraffickCam app shows it)
 - FLUX inputs: base image and hole mask as PNG, ready for a later FLUX run
 
-Copied from Gihwan's inpaint-retrieval, commit 1a96979 (ipr/masks.py, make_conditions.py).
+Copied from the baselines author's inpaint-retrieval, commit 1a96979 (ipr/masks.py, make_conditions.py).
 Writes under <DATA_ROOT>/dev/: queries/<type>/<level>/{<id>.png, manifest.csv} and
 inpaint_inputs/<level>/{images,masks}/<id>.png. Nothing here goes in git.
 """

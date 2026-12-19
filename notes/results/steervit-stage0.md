@@ -75,5 +75,5 @@ Retrieval: each query is a mosaic with one tile hidden; the gallery is all 363 m
 - **The method works mechanically.** Dropping no patches reproduces the normal forward pass exactly (maximum difference 0.0). Each image can drop a different number of patches, so batching needs equal counts or attention masking.
 - **It gave no advantage here.** On plain DINOv2, a filled hole barely disturbs the visible patches (cosine 0.96 for every fill), and dropping the hole is no closer to the clean mosaic than filling it. The fill colour hardly matters.
 - **Mask-aware pooling beat [CLS]** (100 vs about 95 R@1), but this test is too easy to rank pooling methods: it hits 100 for every fill.
-- **Limits:** a square tile of an unrelated photo is not a person-shaped hole in a room, and this is plain DINOv2, not the CLIP-style encoders where the black-mask query hurts most in Gihwan's baselines.
+- **Limits:** a square tile of an unrelated photo is not a person-shaped hole in a room, and this is plain DINOv2, not the CLIP-style encoders where the black-mask query hurts most in the baselines author's baselines.
 - **For stage 1:** keep both mask methods as rows in the grid, since they are cheap. Expect little from visible-token encoding on DINOv2; the hotel dev split is the real test.

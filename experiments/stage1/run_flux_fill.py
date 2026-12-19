@@ -1,6 +1,6 @@
-"""FLUX.1-Fill-dev on the dev split, exactly as Gihwan ran it on the test queries.
+"""FLUX.1-Fill-dev on the dev split, exactly as the baselines author ran it on the test queries.
 
-Copied from Gihwan's inpaint-retrieval, commit 1a96979: scripts/run_flux_fill.py (generation)
+Copied from the baselines author's inpaint-retrieval, commit 1a96979: scripts/run_flux_fill.py (generation)
 and scripts/make_conditions.py `finalize` (compositing). Settings: prompt "an empty hotel
 room", 28 steps, guidance 30, 768 x 576 (576 x 768 for portrait), bf16, seed 0 for every
 image, mask resized with nearest neighbour, output resized back with Lanczos and composited
@@ -133,7 +133,7 @@ def main() -> None:
     ap.add_argument("--levels", default="high,medium,low")
     ap.add_argument("--steps", type=int, default=28)
     ap.add_argument("--guidance", type=float, default=30.0)
-    ap.add_argument("--seeds", default="0", help="comma list; 0 is Gihwan's setting")
+    ap.add_argument("--seeds", default="0", help="comma list; 0 is the baselines author's setting")
     ap.add_argument(
         "--limit", type=int, default=0, help="first N per level (timing test)"
     )

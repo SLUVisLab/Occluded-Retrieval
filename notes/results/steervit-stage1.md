@@ -1,10 +1,10 @@
 # Stage 1 results (in progress)
 
-_Dev split only (1,000 hotel-disjoint queries, see [`specs/steervit-stage1.md`](../specs/steervit-stage1.md)). Gallery: Gihwan's 24,554 photos. No prompt yet. Encoders: Gihwan's **hotel-trained DINOv3** (s1-03 onward, the one that matters) and, earlier, plain DINOv2 ViT-B/14 at 336 px with no hotel training (s1-01, s1-02), whose absolute numbers are low. Code: [`experiments/stage1/`](../../experiments/stage1/). Run log: [`runs/steerable-vit/RUNS.md`](../../runs/steerable-vit/RUNS.md). Raw outputs and embeddings: `data/stage1/`._
+_Dev split only (1,000 hotel-disjoint queries, see [`specs/steervit-stage1.md`](../specs/steervit-stage1.md)). Gallery: The baselines author's 24,554 photos. No prompt yet. Encoders: The baselines author's **hotel-trained DINOv3** (s1-03 onward, the one that matters) and, earlier, plain DINOv2 ViT-B/14 at 336 px with no hotel training (s1-01, s1-02), whose absolute numbers are low. Code: [`experiments/stage1/`](../../experiments/stage1/). Run log: [`runs/steerable-vit/RUNS.md`](../../runs/steerable-vit/RUNS.md). Raw outputs and embeddings: `data/stage1/`._
 
 ## Hotel-trained DINOv3: FLUX beats the mask methods at `high` (s1-03)
 
-Encoder: Gihwan's DINOv3 ViT-B/16, fine-tuned on Hotels-50K training hotels that are not test hotels and selected on held-out non-test hotels (so the dev queries are not leaked). Evaluated as Gihwan does: resize the short side to 224, center-crop 224, fp16. Its own retrieval vector is **the average of the final patch tokens through a linear head**, not [CLS], so mask-aware pooling is the same readout with the hidden patches left out. Sanity check: on dev, clean R@1 is 32.0 and black-mask R@1 20.7; Gihwan's 2,000 test queries give 32.3 and 20.2.
+Encoder: The baselines author's DINOv3 ViT-B/16, fine-tuned on Hotels-50K training hotels that are not test hotels and selected on held-out non-test hotels (so the dev queries are not leaked). Evaluated as the baselines author does: resize the short side to 224, center-crop 224, fp16. Its own retrieval vector is **the average of the final patch tokens through a linear head**, not [CLS], so mask-aware pooling is the same readout with the hidden patches left out. Sanity check: on dev, clean R@1 is 32.0 and black-mask R@1 20.7; the baselines author's 2,000 test queries give 32.3 and 20.2.
 
 R@10 in %:
 
@@ -60,7 +60,7 @@ Per query, the FLUX-filled query's ranking was combined with the black-mask quer
 
 ## Several FLUX fills per query (s1-04)
 
-Four more FLUX fills (seeds 1 to 4, otherwise Gihwan's settings) of the 1,000 `high` dev queries, so each query has 5. R@10 in %:
+Four more FLUX fills (seeds 1 to 4, otherwise the baselines author's settings) of the 1,000 `high` dev queries, so each query has 5. R@10 in %:
 
 | | Hotel DINOv3 | Plain DINOv3 | Plain DINOv2 |
 | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ Plain DINOv2 uses [CLS] for "one fill"; the DINOv3 models use their own vector. 
 | R@10 by agreement quartile, lowest to highest | 28.0, 37.2, 49.6, 49.2 | 6.4, 9.2, 10.0, 15.2 | 3.6, 4.8, 7.6, 9.2 |
 
 **What it says:**
-- **The seed hardly matters on average:** one fill's R@10 varies by only 0.5 point across seeds on the hotel encoder. Gihwan's single seed-0 numbers are representative.
+- **The seed hardly matters on average:** one fill's R@10 varies by only 0.5 point across seeds on the hotel encoder. The baselines author's single seed-0 numbers are representative.
 - **But it matters for individual queries:** about 1 query in 10 is found with some seeds and missed with others (45.9% found by at least one fill, 36.4% by all five).
 - **Averaging 5 fills helps a little, at 5× the FLUX cost:** +0.7 R@10 on the hotel encoder (not significant), +1.2 with mask-aware pooling (significant, small), +1.7 at R@100 (57.5 → 59.2). It closes 73% of the black-to-clean gap instead of 65%.
 - **Disagreement between fills is a usable warning, better than the mask's size.** Queries whose fills disagree most are found far less often (28% vs about 49% in the top half on the hotel encoder), and agreement predicts a miss better than mask area does (AUROC 0.60 vs 0.52). It is modest on its own; it could tell an investigator when a result is unreliable.

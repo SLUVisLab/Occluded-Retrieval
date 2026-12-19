@@ -13,7 +13,7 @@ A patch counts as hidden if any of its pixels is in the dilated hole. Photos are
 336 x 336 (no crop), masks resized with nearest neighbour. Gallery vectors are cls for the
 [CLS] settings and pool_all for the pooled settings.
 
-Scoring follows Gihwan's port of the Hotels-50K metric: the rank of the first gallery photo
+Scoring follows the baselines author's port of the Hotels-50K metric: the rank of the first gallery photo
 from the query's hotel, within the top 100. Paired bootstrap (10,000 resamples) against the
 black-mask [CLS] query at the same level.
 

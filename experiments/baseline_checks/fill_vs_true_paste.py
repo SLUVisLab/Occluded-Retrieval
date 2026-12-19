@@ -1,11 +1,11 @@
-"""Eric's "inpainting helps because photos look newer": does any fill beat the real pixels?
+"""The WashU collaborator's "inpainting helps because photos look newer": does any fill beat the real pixels?
 
-Gihwan's fills are composited: only pixels inside the (dilated) hole change. So the only way
+The baselines author's fills are composited: only pixels inside the (dilated) hole change. So the only way
 a "newer look" can show up in his results is a fill scoring *above* `true_paste`, the real
 pixels in the same occluded file. This compares every condition against `true_paste` at the
 same level, for every encoder, with a paired bootstrap over the 2,000 test queries.
 
-Reads Gihwan's saved per-query results (INPAINT_RETRIEVAL_DIR). CPU only.
+Reads the baselines author's saved per-query results (INPAINT_RETRIEVAL_DIR). CPU only.
 Writes <DATA_ROOT>/checks/fill_vs_true_paste.csv and prints the conditions whose interval
 lies above zero.
 """

@@ -1,10 +1,10 @@
-"""Is "filled beats clean at low occlusion" in Finn's baselines real, or noise?
+"""Is "filled beats clean at low occlusion" in the baselines author's baselines real, or noise?
 
 At low occlusion (median 1% of pixels hidden), several filled conditions score above the
-clean query on hotel@100 in Finn's table. This re-scores his saved per-query results and
+clean query on hotel@100 in the baselines author's table. This re-scores his saved per-query results and
 puts paired bootstrap intervals on (condition - clean) for every encoder and level.
 
-Reads Gihwan's project read-only (INPAINT_RETRIEVAL_DIR, see experiments/local_paths.py).
+Reads the baselines author's project read-only (INPAINT_RETRIEVAL_DIR, see experiments/local_paths.py).
 CPU only.
 Writes <DATA_ROOT>/checks/low_occlusion_gap.csv and prints a summary.
 """
@@ -20,8 +20,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from local_paths import DATA_ROOT, local_path
 
-FINN = local_path("INPAINT_RETRIEVAL_DIR")
-KNN = FINN / "results" / "knn"
+IPR_DIR = local_path("INPAINT_RETRIEVAL_DIR")
+KNN = IPR_DIR / "results" / "knn"
 OUT = DATA_ROOT / "checks" / "low_occlusion_gap.csv"
 
 KS = (1, 10, 100)
@@ -30,9 +30,9 @@ SEED = 0
 
 
 def load_hotels() -> tuple[dict[int, int], dict[int, int]]:
-    with open(FINN / "manifests" / "queries_2k.csv") as f:
+    with open(IPR_DIR / "manifests" / "queries_2k.csv") as f:
         queries = {int(r["image_id"]): int(r["hotel_id"]) for r in csv.DictReader(f)}
-    with open(FINN / "manifests" / "gallery.csv") as f:
+    with open(IPR_DIR / "manifests" / "gallery.csv") as f:
         gallery = {int(r["image_id"]): int(r["hotel_id"]) for r in csv.DictReader(f)}
     return queries, gallery
 

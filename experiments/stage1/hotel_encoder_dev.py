@@ -1,13 +1,13 @@
-"""Gihwan's hotel-trained DINOv3 (and plain DINOv3) with and without the mask, on the dev split.
+"""The baselines author's hotel-trained DINOv3 (and plain DINOv3) with and without the mask, on the dev split.
 
 Run s1-03 (and s1-04 for the extra FLUX seeds). Same dev queries, gallery, metric and paired
-bootstrap as mask_methods_dev.py, but with DINOv3 ViT-B/16 as Gihwan evaluates it: resize the
+bootstrap as mask_methods_dev.py, but with DINOv3 ViT-B/16 as the baselines author evaluates it: resize the
 short side to 224 (bicubic), center-crop 224, fp16. The dilated hole goes through the same
 resize and crop (nearest); a 16 px patch is hidden if any of its pixels is in the hole
 (--hide-frac 0, the default), or, as a sensitivity check, if more than that fraction of it is.
 
 Encoders:
-- dinov3_h50k: Gihwan's fine-tune on Hotels-50K training hotels that are not test hotels
+- dinov3_h50k: The baselines author's fine-tune on Hotels-50K training hotels that are not test hotels
   (scripts/train_encoder.py in inpaint-retrieval): the average of the final patch tokens,
   then a 768 -> 512 linear head.
 - dinov3: the same backbone without hotel training and without a head (control).
