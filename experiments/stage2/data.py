@@ -126,13 +126,17 @@ class ValQueries(Dataset):
     def __len__(self):
         return len(self.paths)
 
-    def __getitem__(self, i):
+    def hole(self, i):
+        """The fixed RES x RES hole of query i (FLUX on held-out reuses it)."""
         rng = np.random.default_rng([self.seed, i])
-        im = load(self.paths[i])
-        a = np.array(EVAL(im)) if im is not None else np.zeros((RES, RES, 3), np.uint8)
         sil = self.sils.masks[rng.integers(len(self.sils))]
         area = float(np.exp(rng.uniform(np.log(0.15), np.log(0.45))))
-        hole = place(sil, RES, RES, area, rng)
+        return place(sil, RES, RES, area, rng)
+
+    def __getitem__(self, i):
+        im = load(self.paths[i])
+        a = np.array(EVAL(im)) if im is not None else np.zeros((RES, RES, 3), np.uint8)
+        hole = self.hole(i)
         o = a.copy()
         o[hole] = 0 if self.fill_mode == "black" else 255
         return to_tensor(a), to_tensor(o), hidden_patches(hole)

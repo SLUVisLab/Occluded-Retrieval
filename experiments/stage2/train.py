@@ -4,6 +4,8 @@
   python train.py run --method inpaint --k 8 --name fi-k8
   python train.py run --method masktoken --name masktoken
   python train.py run --method occl --name occl
+  python train.py run --method occl --clean_train --name occl-clean   # control: no silhouettes
+  python train.py run --method inpaint_ft --k 8 --name fi-ft-k8       # predictor + encoder fine-tuned
   python train.py run ... --smoke 20                    # 20 steps + one validation, nothing saved
 
 Every step: 64 hotels x 2 photos. The frozen encoder on the clean photos gives the targets.
@@ -82,6 +84,8 @@ def token_ln(x):
 def build(method, k, enc):
     if method == "inpaint":
         return FeatureInpainter(enc, k)
+    if method == "inpaint_ft":
+        return FeatureInpainter(enc, k, train_enc=True)
     if method == "masktoken":
         return MaskTokenAdapter(enc)
     if method == "occl":
@@ -146,12 +150,16 @@ def run(args):
         p.requires_grad_(False)
     # the inpainter may share the frozen teacher (it never changes it); the mask-token adapter
     # patches LoRA into its encoder's blocks and the occlusion-trained encoder is fine-tuned, so both get their own copy
-    model = build(args.method, args.k, teacher if args.method == "inpaint" else Hotel()).cuda()
-    if args.method == "occl":
+    # inpaint_ft deep-copies the teacher it is given, so it never changes the teacher either
+    model = build(args.method, args.k, teacher if args.method.startswith("inpaint") else Hotel()).cuda()
+    finetune = args.method in ("occl", "inpaint_ft")  # methods whose whole encoder trains
+    if finetune:
         params = [
             {"params": model.enc.backbone.parameters(), "lr": args.backbone_lr},
             {"params": model.enc.head.parameters(), "lr": args.lr},
         ]
+        if args.method == "inpaint_ft":
+            params.append({"params": model.pred.parameters(), "lr": args.lr})
     else:
         params = [{"params": [p for p in model.parameters() if p.requires_grad], "lr": args.lr}]
     opt = torch.optim.AdamW(params, weight_decay=0.05)
@@ -162,7 +170,7 @@ def run(args):
         model.eval()
         qv = heldout_vectors(lambda b: model(b[1].cuda(), b[2].cuda()), vq, workers=args.workers)
         model.train()
-        if args.method != "occl":
+        if not finetune:
             model.enc.eval()  # frozen parts stay in eval mode
         return recall(qv, val, gal)
 
@@ -179,7 +187,7 @@ def run(args):
     log({"step": 0, "hours": 0.0, "val": r0})
     best, step, t0, frac = -1.0, 0, time.time(), 0.0
     model.train()
-    if args.method != "occl":
+    if not finetune:
         model.enc.eval()
     while frac < 1:
         dl = DataLoader(ds, batch_sampler=Batches(len(hotels), args.p), num_workers=args.workers,
@@ -193,17 +201,19 @@ def run(args):
             clean = torch.cat([clean[:, 0], clean[:, 1]]).cuda(non_blocking=True)
             occ = torch.cat([occ[:, 0], occ[:, 1]]).cuda(non_blocking=True)
             hid = torch.cat([hid[:, 0], hid[:, 1]]).cuda(non_blocking=True)
+            if args.clean_train:  # control: same recipe, nothing pasted, nothing hidden
+                occ, hid = clean, torch.zeros_like(hid)
             lab = torch.cat([i, i]).cuda()
             with torch.autocast("cuda", torch.bfloat16):
                 with torch.no_grad():
-                    mid, fin = teacher.forward_tokens(clean, upto=args.k if args.method == "inpaint" else None)
+                    mid, fin = teacher.forward_tokens(clean, upto=args.k if args.method.startswith("inpaint") else None)
                     g = teacher.readout(fin)
-                if args.method == "inpaint":
+                if args.method.startswith("inpaint"):
                     q, pred = model(occ, hid, return_pred=True)
                 else:
                     q = model(occ, hid)
             terms = {}
-            if args.method == "inpaint" and hid.any():
+            if args.method.startswith("inpaint") and hid.any():
                 tgt = mid[:, teacher.npt :][hid]
                 terms["feat"] = F.mse_loss(token_ln(pred[hid]), token_ln(tgt))
             terms["dist"] = (1 - (q.float() * g.float()).sum(-1)).mean()
@@ -243,7 +253,7 @@ def run(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["prep", "run"])
-    ap.add_argument("--method", choices=["inpaint", "masktoken", "occl"], default="inpaint")
+    ap.add_argument("--method", choices=["inpaint", "inpaint_ft", "masktoken", "occl"], default="inpaint")
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--name", default="dev")
     ap.add_argument("--hours", type=float, default=5.0)
@@ -257,6 +267,8 @@ def main():
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--smoke", type=int, default=0)
+    ap.add_argument("--clean_train", action="store_true",
+                    help="train on clean photos only (control for the occlusion-trained encoder)")
     args = ap.parse_args()
     prep(args) if args.cmd == "prep" else run(args)
 

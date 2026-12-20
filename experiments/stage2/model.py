@@ -115,14 +115,24 @@ def block_kwargs(enc: Hotel) -> dict:
 
 
 class FeatureInpainter(nn.Module):
-    def __init__(self, enc: Hotel, k: int, dim=384, depth=4):
+    """train_enc=True (method inpaint_ft): the encoder is a trainable copy, fine-tuned with the
+    predictor, so the inpainter gets the same general retrieval training as the
+    occlusion-trained encoder."""
+
+    def __init__(self, enc: Hotel, k: int, dim=384, depth=4, train_enc=False):
         super().__init__()
-        self.enc, self.k = frozen(enc), k
+        self.k, self.train_enc = k, train_enc
+        if train_enc:
+            self.enc = copy.deepcopy(enc).train()
+            for p in self.enc.parameters():
+                p.requires_grad_(True)
+        else:
+            self.enc = frozen(enc)
         self.pred = Predictor(dim=dim, depth=depth, npt=enc.npt, block_kw=block_kwargs(enc))
 
     def forward(self, x, hidden, return_pred=False):
         enc, npt = self.enc, self.enc.npt
-        with torch.no_grad():
+        with torch.set_grad_enabled(self.train_enc and torch.is_grad_enabled()):
             t, rope = enc.embed(x)
             keys = torch.cat([hidden.new_ones(hidden.shape[0], npt), ~hidden], 1)
             t = enc.blocks(t, rope, 0, self.k, key_mask=keys)
