@@ -1,14 +1,14 @@
-# Stage 3: unseen occlusion shapes, and a retrieval-augmented feature guesser
+# Stage 3: unseen occlusion shapes, and a confidence-weighted feature fill
 
-_Status: **draft, not final** (round 1 of the stage-3 design, 2026-12-20; jmacd867 asked that the spec not be finalized before more rounds). Background in [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Stage-2 results: [`experiments/stage2/README.md`](../../experiments/stage2/README.md). Terms follow [`GLOSSARY.md`](../../GLOSSARY.md)._
+_Status: **agreed**, 2026-12-20 (stage-3 design rounds 1 to 3, Q1 to Q25; jmacd867). Owner: jmacd867. Background in [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Stage-2 results: [`experiments/stage2/README.md`](../../experiments/stage2/README.md). Terms follow [`GLOSSARY.md`](../../GLOSSARY.md)._
 
 ## Question
 
-Does a query encoder trained on varied occlusion shapes keep its gain on **unseen shapes**? And on top of the best such encoder, does **retrieval-augmented feature inpainting** with **fill confidence** add anything?
+Does a query encoder trained on varied occlusion shapes keep its gain on **unseen shapes**? And on top of the best such encoder, does a **feature fill supervised by the clean photo, with fill confidence**, add anything? The guesser also reads the top-ranked gallery photos (retrieval augmentation, credited to occluded person re-ID: DFPC, FRT, NFR).
 
 Starting point (stage 2, dev, `high`, black-mask query, R@10): frozen encoder 34.2; FLUX + frozen encoder 40.8; frozen-encoder guesser 37.1 to 37.4; occlusion-trained encoder 42.4. On VOC person outlines (held-out hotels), the occlusion-trained encoder's gain over the frozen encoder fell from +6.8 to +4.0.
 
-## Decided (round 1)
+## Decisions
 
 | # | Decision |
 | --- | --- |
@@ -16,11 +16,26 @@ Starting point (stage 2, dev, `high`, black-mask query, R@10): frozen encoder 34
 | Q2, Q7 | Feature-space inpainting stays the contribution, as **retrieval-augmented feature inpainting** with **fill confidence**. A per-hidden-patch weight (0 = mask-aware pooling, 1 = full fill) that acts in pooling and in attention. Confidence comes from agreement among the retrieved gallery photos and among the guesses. **Query expansion** is a required baseline. |
 | Q3 | Fairness: **equal steps, not equal time**; **3 seeds** per method (mean and spread); checkpoints picked on the held-out hotels, results reported on dev; **timing** per query against FLUX (6.5 to 6.8 s on an A100). |
 | Q4 | Work on branch `stage3-design`, made from `main` after stage 2 merged (PR #4). |
-| Q5 | Keep designing; do not finalize this spec yet. |
+| Q5 | Design went on before the dev numbers; the spec was finalized only after the full design (Q25). |
 | Q6 | **Fill harm** and **fill help** in every dev table, for every filled query. For the feature guesser, also the cosine similarity between guessed and clean hidden-patch features. |
 | Q8 | **Multi-guess inpainting** as a secondary arm: several output heads, each trained only when its guess is closest ("winner takes all"); disagreement flags uncertain queries and feeds fill confidence. |
 | Q9 | Base encoder: the stage-3 **occlusion-trained encoder**, starting from its trained weights; every new row is compared with that encoder alone. The gallery keeps the frozen encoder's vectors. |
 | Q10 | Build a **dev-2 split**, scored once for the final stage-3 table before test. |
+| Q11 | Headline contribution: the **clean-photo-supervised feature fill with fill confidence** (the occlusion mask is known, and pasting gives a true target for the hidden patches). Retrieval augmentation is an input, credited to DFPC (2211.14742), FRT (2301.01879) and NFR (2105.07345). A **DFPC-style neighbour layer** is a required baseline, and **NFR's wrong-neighbour filter** is borrowed. Secondary: multi-guess inpainting and the unseen-shape study. Basis: the full-text read in [`literature/stage3-arxiv-review.md`](../literature/stage3-arxiv-review.md). |
+| Q12 | Training shapes, mixed: 40% Hotels-50K training silhouettes, 30% COCO object masks (not people; the app's Select tool), 30% synthetic brush strokes (the app's Brush tool); area 0.5% to 50% as in stage 2. No COCO people, since they can't be shown to exclude the test silhouettes. **Rectangle random erasing** is a weak-shape baseline. Also investigate **permanence** (Q17 to Q20). |
+| Q13 | Unseen shapes: checkpoints picked on held-out hotels with **VOC-A** holes (590 outlines); results reported on held-out hotels with **VOC-B** holes (600) and on dev with its official masks. No model trains on VOC. |
+| Q14 | **Fill colour test first**, training-free on dev, and the stage-3 fill colour is picked from it. Candidates: white, black, the rarest colour in hotel photos (from a colour histogram), the photo's average colour. Decided mainly on the frozen encoder, which never trained on any fill. The stage-2 `occl` is shown as a check; it is biased toward the fills it trained on. Training fills until then: 1/4 each white, black, random colour, noise. |
+| Q15 | **40,000 steps per run**, checked every 1,000 steps. |
+| Q16 | GPUs (winter break, jmacd867): **4 at once by day** (both A100s plus two A4000s, 2 left free); **all 6 overnight and at weekends** if the other 2 are idle. Idle GPUs only, never preempt anyone, any job under 48 h. |
+| Q17 | Permanence, from the LightWeightModelSelection definition (`fixed`, `semi_fixed`, `portable`): **portable objects first**. A semi-fixed discount comes later, per object type, kept only where it measurably helps: the gold standard marks beds, artwork and TVs `semi_fixed`, and those may be what identifies a room. |
+| Q18 | Our own portable list: suitcase, bags and backpacks, laptop, phone, clothes, towels, bathrobe, shoes, toiletries, bottles, cups and glasses, food, alarm clock, power strip, papers. Masks from Grounding DINO + SAM (on the lab disk), run once over the dev queries and checked by eye on about 50 photos (check images stay in `data/`). Training photos later. |
+| Q19 | **Portable test, training-free, alongside the colour test:** hide portable objects in dev queries on top of the person hole; frozen encoder and `occl`; report the share of queries with portables, R@10 with and without hiding, and the same on affected queries only. Query side only. |
+| Q20 | **Only if Q19 shows portables hurt:** a copy-paste arm, pasting real cut-out objects (with pixels) onto clean training photos with the clean vector as target, so the encoder learns to ignore clutter. |
+| Q21 | **Phase 1, encoders** (occlusion-trained, 40k steps, 3 seeds each): `occl-mixed` (the Q12 mix; the new base encoder), `occl-people` (training silhouettes only), `occl-rect` (rectangles only). 9 runs. No `occl-clean`: stage 2 settled it on dev (+5.2 [+3.3, +7.1]). |
+| Q22 | **Phase 2, modules on `occl-mixed`** (one run per base seed, 3 each): `fill` (clean-photo-supervised guesser), `fill-conf` (+ fill confidence), `fill-conf-ret` (+ retrieval augmentation with NFR's wrong-neighbour filter), `dfpc-layer` (baseline). 12 runs. Untrained rows: query expansion, FLUX + frozen encoder. Multi-guess (Q8) afterwards, on the best of these. |
+| Q23 | In phase 2 `occl-mixed` is **frozen**; only the module trains. A fine-tuned variant is a later experiment, if the modules plateau. |
+| Q24 | Order of work and check-ins: see below. |
+| Q25 | Spec agreed; build starts; nothing trains before check-in A. |
 
 Reference numbers behind Q6 (stage-2 dev, frozen encoder, FLUX against the black-mask query, top 10): fill harm 29 and fill help 95 queries of 1,000 at `high`; 33 and 39 at `medium`.
 
@@ -35,7 +50,7 @@ Reference numbers behind Q6 (stage-2 dev, frozen encoder, FLUX against the black
 
 Dev-2 uses the dev recipe: one usable query per hotel, from the 877 gallery hotels that are neither test-query nor dev hotels (838 have a gallery photo from a different visit), a fixed seed, official masks, id-only manifest in git.
 
-## Facts gathered for later rounds
+## Facts gathered during the design
 
 - **Shape sources.**
   - COCO 2017 is on gpu3, with about 262k person and 597k other-object instances.
@@ -44,10 +59,20 @@ Dev-2 uses the dev recipe: one usable query per hotel, from the 877 gallery hote
   - The VOC person outlines split into two disjoint banks of 590 and 600 outlines (by VOC's own train/val image split).
 - **No spare training hotels.** The 14,290 Hotels-50K hotels outside every split have no TraffickCam photos, and their photo folders on disk are empty.
 
-## Open (next rounds)
+## Order of work (Q24)
 
-- Training shape bank(s): which sources, in what mix; which unseen-shape banks pick checkpoints and which report.
-- Fill colour: the app sends white holes, and the occlusion-trained encoder lost 1.7 R@10 on white at `high` on dev.
-- Number of retrieved gallery photos, how they enter the guesser, and how fill confidence is learned.
-- Step budget, GPUs, order of work and check-ins.
-- Later arm, not decided: a hotel-tuned pixel inpainter that continues the background without adding objects.
+1. **Build**, no training: COCO-object and brush-stroke shape banks, the VOC-A / VOC-B split, the dev-2 split, Grounding DINO + SAM for portable masks. **Check-in A:** a grid of training photos with the mixed shapes pasted on, shown to jmacd867 before anything trains (written under `data/`, never committed).
+2. **Pre-checks**, training-free on dev, may overlap with step 1: the fill-colour test (Q14) and the portable test (Q19). **Check-in B:** jmacd867 picks the fill colour and decides on the clutter arm (Q20).
+3. **Phase 1:** the 9 encoder runs (Q21). **Check-in C:** held-out VOC-B and dev results before phase 2.
+4. **Phase 2:** the 12 module runs and query expansion (Q22). **Check-in D:** dev results, then multi-guess.
+5. **Final:** dev-2 scored once, then the write-up. Test only at the very end, and only if jmacd867 decides.
+
+## Left to implementation (reported at check-ins)
+
+- Number of retrieved gallery photos, how they enter the guesser, and how fill confidence is learned. Gallery patch features cost about 7.4 GB at 16-bit if stored (24,554 × 196 × 768 × 2 bytes); the alternative is re-encoding only the top N per query. Our gallery has about 7 photos per hotel, and FRT's neighbour gain shrank with fewer gallery images per identity.
+- Brush-stroke generator parameters, and the COCO-object filter (minimum size, classes kept), shown in the check-in A grid.
+
+## Parked
+
+- A hotel-tuned pixel inpainter that continues the background without adding objects.
+- A semi-fixed discount (Q17), per object type.

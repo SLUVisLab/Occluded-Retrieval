@@ -132,3 +132,27 @@ No paper found that uses latent masked prediction to fill real holes in a retrie
 - No quantitative hallucination metric with a protocol I could confirm on an abstract page (CFD is named; ASUKA's metric not visible).
 - No latent masked-prediction paper aimed at retrieval queries with real holes.
 - Full texts for FRT, NFR and ASUKA were not read; behaviours beyond the abstract are unverified.
+
+## Full-text check: DFPC, FRT, NFR (2026-12-20)
+
+The three closest papers were read in full (the DFPC supplement included). Quotes were spot-checked against the PDF text. Page numbers are PDF pages of the arXiv versions.
+
+| | DFPC (2211.14742) | FRT (2301.01879) | NFR (2105.07345) |
+| --- | --- | --- | --- |
+| Occlusion | Detected: token pruning by [cls] attention (p.1) | Detected: pose keypoints, part zeroed if visibility < 0.2 (p.3) | Detected: Mask-RCNN human masks (p.2-3) |
+| Gallery encoder | Pre-trained ViT-B/16, same structure, no pruning (p.5); locked in Fig. 1 | Same extractor; neighbour features "not updated during the whole process" (p.5) | Same feature network; frozen or not, not stated |
+| Neighbours | 100 by cosine, then K = 10 (Occluded-Duke) or 5 by cosine + EMD (p.5); training set as gallery during training (p.1) | 5 nearest by visibility-graph matching (p.5) | Per visible part, K nearest above a similarity threshold, intersected (p.3) |
+| Fusion and output | One transformer layer over query + neighbour patch tokens gives a new [cls] vector, ID + triplet loss (p.4-5) | Transformer over 4 part tokens with visibility embedded gives recovered part features (p.5) | Outlier-aware GNN per part; all parts rebuilt and concatenated (p.2, p.4) |
+| Wrong neighbours | None explicit; K = 14 costs 1.1 mAP (p.11) | Learned per-neighbour weights, e.g. 0.05 for a wrong one (Fig. 8, p.10) | Per-neighbour outlier confidence; removing it costs 1.3 mAP (p.6) |
+| Gain from the neighbour step | Rank-1 / mAP 68.6 / 60.1 to 75.8 / 71.6 (Table 3) | 56.5 / 48.6 to 69.5 / 59.8 (Table VI) | mAP / Rank-1 44.0 / 59.1 to 64.2 / 67.6 (Table 4) |
+| Cost | 0.43 ms per image; 12.28 G memory for gallery patch tokens (Table 8) | 0.12 ms per image (p.9) | Not stated |
+
+**What they share with our plan:** a first search, then fusing the neighbours' features with the query's, then searching with the new vector. That part is not new.
+
+**What none of the three does:**
+- They take the occlusion mask as given (all three detect it).
+- They predict the hidden patches' features against a clean-photo target. None has such a target, because real occlusions have no ground truth.
+- They apply a per-patch confidence to *reconstructed* features in pooling and attention. FRT embeds visibility at the input only; NFR's confidence is per neighbour.
+- They use several guesses whose disagreement flags uncertain queries.
+
+**Dependence on gallery size.** FRT's gain grows with gallery images per identity: Rank-1 / mAP 45.2 / 47.1 with 3 images, 70.7 / 61.3 with 15 (Fig. 7, p.9). NFR assumes an unoccluded image of the same person exists (p.1).

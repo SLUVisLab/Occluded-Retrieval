@@ -6,7 +6,7 @@ Image search often receives query photos where part of the scene is hidden: by a
 
 This project asks how much of the lost accuracy can be recovered, and how: by **inpainting** the hidden region, by **steering** the encoder toward what is still visible, or by training the inpainter and the retrieval model **together**. The main application is hotel image search (Hotels-50K / TraffickCam).
 
-**Status (Dec 2026):** baselines and stages 0 to 2 are done, with the code in [`experiments/`](experiments/). Stage 3 is being designed (see below). See [`notes/status.md`](notes/status.md). Terms are defined in [`GLOSSARY.md`](GLOSSARY.md).
+**Status (Dec 2026):** baselines and stages 0 to 2 are done, with the code in [`experiments/`](experiments/). Stage 3 is designed and being built (see below). See [`notes/status.md`](notes/status.md). Terms are defined in [`GLOSSARY.md`](GLOSSARY.md).
 
 ## What we know so far
 
@@ -32,7 +32,7 @@ Full tables for all encoders, occlusion levels and datasets (Hotels-50K, Stanfor
 ## Where this is going
 
 1. **Done: stages 0 to 2.** Stage 0 checked the SteerViT tools. Stage 1 tested training-free use of the occlusion mask. Stage 2 trained query-side modules on the hotel-trained DINOv3 and compared them with FLUX. The stage-1 gate on stage 2 was dropped, and stage 2 became mask-conditioned ([ADR 0002](docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), [ADR 0003](docs/adr/0003-feature-space-inpainting.md)). SteerViT text prompts are parked.
-2. **Now: stage 3 is being designed.** It is meant to focus on robustness to occlusion shapes that no model trained on, with fair runs: equal training steps, 3 seeds, checkpoints picked on held-out hotels and reported on dev, and timing against FLUX. Round 1 of the design is recorded in [ADR 0004](docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md) and a draft spec, [`notes/specs/stage3.md`](notes/specs/stage3.md), which is not final.
+2. **Now: stage 3.** Does a query encoder trained on varied occlusion shapes keep its gain on shapes no model trained on? And does a feature fill supervised by the clean photo, with a per-patch confidence, add anything on top of it? Fair runs throughout: equal training steps, 3 seeds, checkpoints picked on held-out hotels and reported on dev, and timing against FLUX. See [ADR 0004](docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md) and the agreed spec, [`notes/specs/stage3.md`](notes/specs/stage3.md).
 3. **Later:** joint training of the inpainter and the retrieval model.
 
 The plan, the reasoning and the open questions are in [`notes/plan.md`](notes/plan.md).

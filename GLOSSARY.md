@@ -146,6 +146,14 @@ _Avoid_: mask set, silhouette set
 Occlusion masks drawn from a shape bank that no model being compared was trained on.
 _Avoid_: out-of-distribution masks, new masks
 
+**Permanence**:
+Whether an object belongs to the room itself (`fixed`), stays put across bookings but can be moved (`semi_fixed`), or is a transient guest item (`portable`); defined as in the lab's LightWeightModelSelection project.
+_Avoid_: persistence, movability
+
+**Portable object**:
+A transient guest item in a query photo, such as clothes, luggage or a laptop, that can mislead retrieval because it changes between bookings.
+_Avoid_: clutter (on its own), guest items
+
 **Mosaic**:
 Four photos stitched into a 2×2 grid, so that no single photo's main object dominates and a prompt has to pick one out.
 _Avoid_: collage, grid image

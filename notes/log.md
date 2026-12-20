@@ -14,7 +14,16 @@ Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
   - Q8: multi-guess inpainting as a secondary arm.
   - Q9: the occlusion-trained encoder as the base encoder.
   - Q10: a dev-2 split, scored once.
-  - See [ADR 0004](../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md) and the draft [`specs/stage3.md`](specs/stage3.md).
+  - Q11, after an arXiv review and a full-text read of DFPC, FRT and NFR (occluded person re-ID already completes queries from gallery neighbours): the headline is the clean-photo-supervised feature fill with fill confidence, and retrieval augmentation is an input credited to them.
+  - See [ADR 0004](../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md).
+- **Stage-3 design, round 2 (jmacd867):**
+  - Q12: mixed training shapes (silhouettes, COCO objects, brush strokes), and rectangles as a weak baseline.
+  - Q13: VOC-A picks checkpoints; VOC-B and dev report.
+  - Q14: a fill-colour test first; jmacd867's idea is a colour that hardly appears in hotel rooms, since the backend can repaint the hole.
+  - Q15: 40k steps per run.
+  - Q16: 4 GPUs by day, all 6 overnight and at weekends if idle (winter break).
+  - Q17 to Q20: jmacd867's permanence idea. Portable objects masked first, a training-free portable test on dev, and a copy-paste clutter arm only if portables hurt.
+- **Stage-3 design, round 3 (jmacd867):** Q21, phase 1 is `occl-mixed`, `occl-people` and `occl-rect` × 3 seeds. Q22, phase 2 is `fill`, `fill-conf`, `fill-conf-ret` and `dfpc-layer` on a frozen `occl-mixed` (Q23). Q24, order of work with check-ins A to D. Q25, spec agreed: [`specs/stage3.md`](specs/stage3.md).
 
 ## 2026-12-19
 
