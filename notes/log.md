@@ -2,6 +2,20 @@
 
 Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 
+## 2026-12-20
+
+- **Stage 2 merged** into `main` (PR #4), with the dev comparison against FLUX. Stage 3 continues on branch `stage3-design`.
+- **Stage-3 design, round 1 (jmacd867):**
+  - Q1: the main question is robustness to unseen occlusion shapes, with stage 2's fairness problems fixed in the same runs.
+  - Q3: equal steps, 3 seeds, checkpoints picked on held-out hotels and reported on dev, timing against FLUX.
+  - Q5: keep designing, but don't finalize the spec yet.
+  - Q6: fill harm and fill help in every dev table.
+  - Q7: retrieval-augmented feature inpainting with fill confidence, jmacd867's idea of discounting the guessed patches.
+  - Q8: multi-guess inpainting as a secondary arm.
+  - Q9: the occlusion-trained encoder as the base encoder.
+  - Q10: a dev-2 split, scored once.
+  - See [ADR 0004](../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md) and the draft [`specs/stage3.md`](specs/stage3.md).
+
 ## 2026-12-19
 
 - Merged PR #2 and PR #3 (stage 0, clean-reference check, stage-1 dev results). Stage 2 continues on branch `stage2-design`.

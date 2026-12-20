@@ -32,7 +32,7 @@ Full tables for all encoders, occlusion levels and datasets (Hotels-50K, Stanfor
 ## Where this is going
 
 1. **Done: stages 0 to 2.** Stage 0 checked the SteerViT tools. Stage 1 tested training-free use of the occlusion mask. Stage 2 trained query-side modules on the hotel-trained DINOv3 and compared them with FLUX. The stage-1 gate on stage 2 was dropped, and stage 2 became mask-conditioned ([ADR 0002](docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), [ADR 0003](docs/adr/0003-feature-space-inpainting.md)). SteerViT text prompts are parked.
-2. **Now: stage 3 is being designed.** It is meant to focus on robustness to occlusion shapes that no model trained on, with fair runs: equal training steps, 3 seeds, checkpoints picked on held-out hotels and reported on dev, and timing against FLUX. None of this is decided yet.
+2. **Now: stage 3 is being designed.** It is meant to focus on robustness to occlusion shapes that no model trained on, with fair runs: equal training steps, 3 seeds, checkpoints picked on held-out hotels and reported on dev, and timing against FLUX. Round 1 of the design is recorded in [ADR 0004](docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md) and a draft spec, [`notes/specs/stage3.md`](notes/specs/stage3.md), which is not final.
 3. **Later:** joint training of the inpainter and the retrieval model.
 
 The plan, the reasoning and the open questions are in [`notes/plan.md`](notes/plan.md).

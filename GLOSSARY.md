@@ -9,7 +9,7 @@ A photo searched against the gallery to find photos of the same hotel.
 _Avoid_: probe, test image
 
 **Gallery**:
-The set of photos a query is ranked against.
+The set of photos a query is ranked against, each encoded once by the frozen encoder. Not a mosaic: a query is compared with every gallery photo, not shown several photos at once.
 _Avoid_: database, index
 
 **Occlusion mask**:
@@ -43,6 +43,38 @@ _Avoid_: clean photo, uncensored photo, original
 **Dev split**:
 Queries used to try out and choose settings, drawn from hotels that no test query belongs to, so that choosing never touches the test set.
 _Avoid_: validation set, val, tuning set
+
+**Dev-2 split**:
+A second set of dev queries, built the same way from hotels in neither the dev split nor the test queries, scored once for a stage's final table.
+_Avoid_: reserve set, second dev, val2
+
+**Held-out hotels**:
+The hotels the baselines author kept out of encoder training; their queries pick checkpoints, never report final numbers.
+_Avoid_: validation set, val
+
+**Usable query**:
+A TraffickCam photo from a hotel that also has a photo from a different visit, so the right answer is never a near-duplicate from the same session.
+_Avoid_: valid query
+
+## Encoders
+
+**Frozen encoder**:
+The baselines author's hotel-trained DINOv3, used exactly as trained, with no further training by us; the gallery is always encoded with it. "Frozen" describes the encoder, never the inpainter.
+_Avoid_: frozen (on its own), base model, original encoder
+
+**Base encoder**:
+The encoder a feature-space inpainting module is plugged into: the frozen encoder in stage 2, the occlusion-trained encoder in stage 3.
+_Avoid_: backbone (on its own)
+
+## Measures
+
+**Fill harm**:
+The queries a black-mask query finds in its top 10 that a filled query, from any inpainter, pixel or feature, then misses.
+_Avoid_: hallucination rate, invented objects
+
+**Fill help**:
+The queries a filled query finds in its top 10 that the black-mask query misses; the mirror of fill harm.
+_Avoid_: recovered queries
 
 ## Filling
 
@@ -82,6 +114,22 @@ _Avoid_: mask steering, mask prompt
 Filling an occlusion mask inside the encoder instead of in the photo: a trained module predicts the features the hidden patches would have had on the clean query, from the visible patches.
 _Avoid_: feature hallucination, latent inpainting
 
+**Retrieval-augmented feature inpainting**:
+Feature-space inpainting that, when guessing the hidden patches, also looks at the top-ranked gallery photos from a first search with the occluded query.
+_Avoid_: RAG, query expansion
+
+**Query expansion**:
+The training-free retrieval trick of averaging a query's vector with its top-ranked gallery vectors and searching again; the baseline retrieval-augmented feature inpainting must beat.
+_Avoid_: re-ranking (a different step)
+
+**Fill confidence**:
+A weight between 0 and 1 on each guessed hidden patch saying how much it counts next to the real visible patches; 0 is mask-aware pooling, 1 is a full feature fill.
+_Avoid_: discount, gate
+
+**Multi-guess inpainting**:
+Feature-space inpainting that makes several different guesses for the hidden patches instead of one average guess; how much the guesses disagree is a sign the query is uncertain.
+_Avoid_: ensemble (separately trained models), sampling
+
 **Occlusion-trained encoder**:
 An encoder fine-tuned on photos with pasted occlusion masks but never given the mask itself; the control that shows whether giving a model the mask matters.
 _Avoid_: augmented encoder, robust encoder
@@ -89,6 +137,14 @@ _Avoid_: augmented encoder, robust encoder
 **Training silhouette**:
 A person-shaped occlusion mask that Hotels-50K released for training, disjoint from the masks on its test photos.
 _Avoid_: training mask (on its own), people crop
+
+**Shape bank**:
+A fixed collection of occlusion-mask shapes that masks are drawn from, such as the training silhouettes or PASCAL VOC person outlines.
+_Avoid_: mask set, silhouette set
+
+**Unseen shapes**:
+Occlusion masks drawn from a shape bank that no model being compared was trained on.
+_Avoid_: out-of-distribution masks, new masks
 
 **Mosaic**:
 Four photos stitched into a 2×2 grid, so that no single photo's main object dominates and a prompt has to pick one out.

@@ -9,6 +9,7 @@ Working notes for the project. The root [README](../README.md) is the short vers
 | [`results/`](results/) | Results: the baselines author's baselines (copied as-is from Slack) and our own checks and stage results. |
 | [`log.md`](log.md) | Dated log of discussions and decisions. Newest entry at the top. |
 | [`specs/`](specs/) | Experiment specs: what to run, how to measure it, when it is done. |
+| [`literature/`](literature/) | Literature reviews, each paper checked on its arXiv page. |
 
 ## Conventions
 
