@@ -22,6 +22,8 @@ from local_paths import DATA_ROOT
 
 SRC = DATA_ROOT / "datasets" / "hotels50k_people_crops"
 CACHE = SRC / "silhouettes.npz"
+VOC = DATA_ROOT / "datasets" / "pascal_voc" / "VOCdevkit" / "VOC2012"
+VOC_CACHE = DATA_ROOT / "datasets" / "pascal_voc" / "person_silhouettes.npz"
 
 
 def cache() -> None:
@@ -40,6 +42,33 @@ def cache() -> None:
         bits=np.concatenate(flat),
     )
     print(f"cached {len(files)} silhouettes -> {CACHE}")
+
+
+def cache_voc(min_pixels=2000, min_height=60) -> None:
+    """Person outlines from PASCAL VOC 2012 instance masks (class 15), a bank no model has
+    trained on, to test whether a model memorised the training silhouettes. Same format as
+    cache(); instances under min_pixels or min_height are skipped."""
+    from PIL import Image
+
+    shapes, flat, ids = [], [], []
+    for f in sorted((VOC / "SegmentationObject").glob("*.png")):
+        obj = np.asarray(Image.open(f))
+        cls = np.asarray(Image.open(VOC / "SegmentationClass" / f.name))
+        for k in np.unique(obj):
+            if k in (0, 255):
+                continue
+            a = obj == k
+            if np.bincount(cls[a]).argmax() != 15 or a.sum() < min_pixels:
+                continue
+            ys, xs = np.nonzero(a)
+            a = a[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+            if a.shape[0] < min_height:
+                continue
+            shapes.append(a.shape)
+            flat.append(a.ravel())
+            ids.append(f"{f.stem}:{k}")
+    np.savez_compressed(VOC_CACHE, ids=np.array(ids), shapes=np.array(shapes), bits=np.concatenate(flat))
+    print(f"cached {len(ids)} VOC person outlines -> {VOC_CACHE}")
 
 
 class Silhouettes:
@@ -114,3 +143,5 @@ def fill(img: np.ndarray, hole: np.ndarray, rng) -> np.ndarray:
 if __name__ == "__main__":
     if sys.argv[1:] == ["cache"]:
         cache()
+    elif sys.argv[1:] == ["cache_voc"]:
+        cache_voc()

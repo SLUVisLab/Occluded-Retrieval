@@ -28,6 +28,7 @@ from torch.utils.data import Dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from model import Hotel
+from silhouettes import VOC_CACHE, Silhouettes
 from train import GAL, OUT, build, heldout_vectors
 
 from data import ValQueries, hidden_patches, splits, to_tensor
@@ -84,14 +85,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default="")
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--voc", action="store_true",
+                    help="unseen shapes: held-out holes from PASCAL VOC person outlines (writes heldout_eval_voc/)")
     args = ap.parse_args()
     runs = args.runs.split(",") if args.runs else sorted(
         p.parent.name for p in (OUT / "runs").glob("*/best.pt")
     )
     _, _, val = splits()
     gal = torch.from_numpy(np.load(GAL)).float()
-    vq = ValQueries(val[val["query"]].path.to_numpy(), fill_mode="black")
-    have_flux = all((FLUX_DIR / f"q{i:03d}.png").exists() for i in range(len(vq)))
+    sils = Silhouettes(VOC_CACHE) if args.voc else None
+    vq = ValQueries(val[val["query"]].path.to_numpy(), fill_mode="black", sils=sils)
+    out_dir = OUT / "heldout_eval_voc" if args.voc else EVAL_DIR
+    have_flux = not args.voc and all((FLUX_DIR / f"q{i:03d}.png").exists() for i in range(len(vq)))
     sets = {"clean": vq, "black": vq} | ({"flux": FluxQueries(vq)} if have_flux else {})
     print(f"runs {runs}; query types {list(sets)}", flush=True)
 
@@ -108,7 +113,7 @@ def main():
         for qt, ds in sets.items():
             qv = heldout_vectors(lambda b, qt=qt, f=encode: f(b, qt == "clean"), ds, workers=args.workers)
             ranks[(name, qt)] = first_hit(qv, val, gal)
-        if logged is not None:
+        if logged is not None and not args.voc:
             got = [round(100 * found(ranks[(name, "black")], k).mean(), 1) for k in (1, 10)]
             ok = all(abs(g - lg) < 0.25 for g, lg in zip(got, logged))
             print(f"{name}: black R@1/R@10 {got}, logged best {logged} {'OK' if ok else 'MISMATCH'}", flush=True)
@@ -135,9 +140,9 @@ def main():
         if have_flux:
             row["vs_frozen_flux"] = cmp(r, ranks[("frozen", "flux")])
         rows.append(row)
-    EVAL_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(EVAL_DIR / "ranks.npz", **{f"{n}|{q}": r for (n, q), r in ranks.items()})
-    (EVAL_DIR / "results.json").write_text(json.dumps(rows, indent=1))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(out_dir / "ranks.npz", **{f"{n}|{q}": r for (n, q), r in ranks.items()})
+    (out_dir / "results.json").write_text(json.dumps(rows, indent=1))
     print("\nrun            query   R@1   R@10  R@100   R@10 vs frozen same query")
     for row in rows:
         d = row["vs_frozen_same_query"]["R@10"]
