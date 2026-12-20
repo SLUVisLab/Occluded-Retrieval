@@ -27,6 +27,19 @@ The references are scored with no training: no fix 49.2, FLUX 52.2, and a clean 
 
 **Why it was asked.** Stage 1 (s1-03, dev, `high`, R@10) found that on the hotel-trained encoder FLUX (40.9) beats the training-free mask methods (mask-aware pooling 38.3, visible-token encoding 36.5), with the black-mask query at 34.2 and the clean query at 44.5. A training-free use of the occlusion mask was not enough, so stage 2 trains something. It also needs controls that separate "the model got the occlusion mask" from "the model was trained on occluded photos" (see section 3).
 
+### Why feature-space inpainting
+
+In one sentence: skip the pixels, and predict the frozen encoder's features for the hidden patches directly. The project documents give these reasons:
+
+- **Fix the information loss inside the model, not the photo.** The WashU collaborator's suggestion; he also said inpainting adds a synthetic-to-real gap ([log, 2026-12-18](../../notes/log.md), "The WashU collaborator's message"; [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md)).
+- **Keep what a fill gives the hotel-trained encoder.** Pooling only the visible patches of a FLUX-filled query scores 40.6 R@10 against 38.3 on the black-mask query, so the fill helps the visible patches through attention, and mask-aware pooling and visible-token encoding throw that away ([ADR 0003](../../docs/adr/0003-feature-space-inpainting.md); [stage-1 results](../../notes/results/steervit-stage1.md), s1-03).
+- **Cheaper, nothing invented, no labels.** ADR 0003 calls it far cheaper than a diffusion inpainter, with no painted pixels an investigator could mistake for evidence, and the frozen encoder's features of the clean photo are the target. It gives no per-query cost figure.
+- **Query side only.** The gallery keeps the frozen encoder's vectors, so nothing is re-indexed ([ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), update of 2026-12-19).
+
+The result that motivated it is s1-03 (dev, `high`, R@10, [`RUNS.md`](../../runs/steerable-vit/RUNS.md)): FLUX 40.9 beats mask-aware pooling 38.3 (−2.6 [−4.5, −0.7]) and visible-token encoding 36.5 (−4.4 [−6.4, −2.4]); black-mask query 34.2, clean query 44.5.
+
+So far (section 5): on the training shapes, `fi-k4`, `fi-k8` and `fi-k12` tie FLUX (+0.6, −0.2, +0.6 R@10, all intervals include zero) but trail `occl` (+3.2 [+1.6, +5.0] over `fi-k12`); on unseen VOC shapes their gain over the frozen encoder is no longer significant (`fi-k12` +1.2 [−1.0, +3.4]).
+
 ## 2. Setup
 
 - **Encoder:** the baselines author's DINOv3 ViT-B/16 fine-tuned on Hotels-50K, 224 px (resize short side, centre-crop), vector = mean of the final patch tokens through a 768 → 512 linear head, L2-normalised. Frozen except where a method says otherwise.
