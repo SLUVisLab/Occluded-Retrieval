@@ -35,6 +35,18 @@ Each run has an id: `s0` means stage 0, then the run number. A check repeated on
   - Visible-token check: cosine of the [CLS] vector and of the visible patches' features to the clean mosaic's, and R@1 (a mosaic query, with one tile hidden, against a gallery of the 363 mosaics with their four photos moved to new positions, so a match needs content, not identical pixels). This R@1 is a small proxy, not the hotel metric.
 - Stage 1 and 2 report R@1/R@10/R@100 (rank of the first same-hotel gallery photo within the top 100) with a paired bootstrap of 10,000 resamples at 95%. Stage 0 does not, because it has no hotels.
 
+### What the checks look like
+
+These examples were made with the same stage-0 code (`readme_figures.py`) on four CC BY 2.0 photos from COCO. They are **not** the PASCAL VOC photos that were scored: VOC records no photographer or licence, so its photos can't be republished. Photo credits are in [`docs/figures/stage0/CREDITS.md`](../../docs/figures/stage0/CREDITS.md). Each figure is a single mosaic, so it illustrates the method and is not a result.
+
+**Check 2, attention.** Four photos are tiled 2 × 2. Each column prompts one class. The green outline shows where that class is, and the heatmap shows where the final-block [CLS] attention goes. Plain DINOv2 (middle row) spreads its attention; SteerViT prompted with the class name (bottom row) moves it onto the object.
+
+![Attention of plain DINOv2 and SteerViT on a 2 x 2 mosaic of a dog, a cat, a bird and a train](../../docs/figures/stage0/fig6_example.png)
+
+**Check 3, a hidden tile.** One tile is hidden: filled black, white or the mean colour, or removed before the encoder (visible-token encoding). Each panel gives how close the resulting [CLS] vector stays to the clean mosaic's.
+
+![The same mosaic with the cat tile hidden four ways, with each version's cosine to the clean mosaic](../../docs/figures/stage0/hidden_tile_example.png)
+
 ## 3. How it was isolated
 
 - **Same pipeline, two encoders.** DINOv2 and SteerViT go through identical mosaic construction, attention extraction and scoring, so the gap between them (33 to 37 points across variants, paper 35.9) is the adapters' effect.
