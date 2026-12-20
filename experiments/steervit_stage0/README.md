@@ -2,6 +2,18 @@
 
 Stage 0 checks the tool that stage 1 uses (SteerViT) against the paper's published numbers, on the paper's own public dataset (PASCAL VOC), before any Hotels-50K photo is involved. Write-up with all tables: [`notes/results/steervit-stage0.md`](../../notes/results/steervit-stage0.md). Run log: [`runs/steerable-vit/RUNS.md`](../../runs/steerable-vit/RUNS.md), rows s0-01 to s0-05.
 
+## Run ids at a glance
+
+Each run has an id: `s0` means stage 0, then the run number. A check repeated on a second machine gets a new number.
+
+| Id | What it asks, in plain words | Script | Answer |
+| --- | --- | --- | --- |
+| s0-01 | Does the released SteerViT checkpoint load with every add-on weight, and how fast is it? (RTX 2080 Ti) | `smoke_test.py` | Yes: 0 missing add-on weights |
+| s0-02 | Does our attention measurement match the paper's? Reproduce SteerViT Fig. 6: VOC photos tiled 2 × 2, prompt a class name, check that attention lands on that object | `mosaic_fig6.py` | Yes: 15.6 / 49.0 vs the paper's 14.3 / 50.2 |
+| s0-03 | s0-01 again, on gpu3 (A100) | `smoke_test.py` | Same, about 3× faster |
+| s0-04 | s0-02 again, on gpu3 | `mosaic_fig6.py` | Same numbers |
+| s0-05 | Does visible-token encoding (hidden patches removed before the encoder) work, and does it beat filling the hole? | `visible_tokens.py` | Works exactly; no better than filling |
+
 ## 1. Question
 
 **The tool.** SteerViT is a published image encoder: a DINOv2 ViT-B/14 with small cross-attention add-ons ("adapters") that let a text prompt steer which image patches the image's summary vector attends to. We use the authors' released checkpoint (`steervit_dinov2_base.pth`, research-only licence). Stage 1 uses it to ask whether steering away from a hidden region helps retrieval.

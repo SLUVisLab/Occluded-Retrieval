@@ -2,6 +2,20 @@
 
 Stage 1 compares ways of using the occlusion mask or a text prompt inside a frozen encoder with filling the hidden region using FLUX, on a 1,000-query dev split. All runs are retrieval scores; nothing here touches the test queries. Results: [`notes/results/steervit-stage1.md`](../../notes/results/steervit-stage1.md). Spec: [`notes/specs/steervit-stage1.md`](../../notes/specs/steervit-stage1.md). Run log: [`runs/steerable-vit/RUNS.md`](../../runs/steerable-vit/RUNS.md), rows s1-01 to s1-06.
 
+## Run ids at a glance
+
+Each run has an id: `s1` means stage 1, then the run number. A letter (`s1-03b`) marks a variant of the same run. Every run uses the same 1,000 dev queries.
+
+| Id | What it asks, in plain words | Encoder | Answer (R@10 at `high`) |
+| --- | --- | --- | --- |
+| s1-01 | Do the mask methods (average only the visible patches; or remove the hidden patches before the encoder) recover what the black hole loses? | plain DINOv2 | Partly: black 5.4 → 7.3 / 7.7, clean 7.8 |
+| s1-02 | s1-01 plus FLUX-filled queries: does using the mask match repainting? | plain DINOv2 | Matches or beats FLUX (7.3 / 7.7 vs 6.2), not significant |
+| s1-03 | The same comparison on the baselines author's hotel-trained encoder | hotel DINOv3 (and plain DINOv3) | **Reversed: FLUX wins** (40.9 vs 38.3 / 36.5) |
+| s1-03b | s1-03 with a stricter rule for which patches count as hidden (over 50% hole) | hotel DINOv3 | Same conclusion |
+| s1-04 | Four more FLUX fills per query: does the seed matter, does averaging fills help, does disagreement between fills warn of a miss? | hotel DINOv3, plain DINOv2 | Seed barely matters; averaging +0.7; disagreement predicts misses |
+| s1-05 | Combine FLUX with visible-token encoding for each query | all three | No significant gain over FLUX |
+| s1-06 | SteerViT text prompts (same prompt on queries and gallery): do they lift the occluded query toward FLUX? | SteerViT (DINOv2) | Best prompt lifts every query about 5 points, but doesn't fix the hole |
+
 ## 1. Question
 
 **What it tests.** Can a frozen encoder be kept from relying on the hidden region of a query, either by using the occlusion mask directly (mask-aware pooling, visible-token encoding) or by a text prompt (SteerViT steering), and does that match or beat repainting the pixels with FLUX? Four sub-questions:

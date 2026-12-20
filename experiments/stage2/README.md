@@ -2,6 +2,25 @@
 
 Stage 2 trains small, query-side modules (and two controls) on the baselines author's hotel-trained DINOv3 so that an occluded query lands near its clean query, and compares them with FLUX plus the same frozen encoder. **Status: held-out hotels only. Nothing has been scored on the dev split or on test, pending jmacd867's go-ahead** (spec, "Order of work", second check-in). Spec: [`notes/specs/stage2.md`](../../notes/specs/stage2.md). Design records: [ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md). The run records are in `data/stage2/STATUS.md` and `data/stage2/logs/`, which are gitignored, so this README is the public copy of the numbers.
 
+## Run names at a glance
+
+Stage-2 runs have names instead of numbers. Each one trains the query side for 5 hours and is scored on the 500 held-out queries.
+
+- `fi` means feature-space inpainting (our method).
+- `k` is the encoder block where the guess goes in.
+- `ft` means the encoder was fine-tuned too.
+- `occl` means occlusion-trained.
+
+| Name | What was trained, in plain words | Knows where the hole is? | R@10 (held-out) |
+| --- | --- | --- | --- |
+| `fi-k4`, `fi-k8`, `fi-k12` | A small guesser fills in the hidden patches' features after block 4, 8 or 12; encoder frozen | Yes | 52.8 / 52.0 / 52.8 |
+| `fi-ft-k8` | The same guesser at block 8, with the encoder fine-tuned as well | Yes | 54.6 |
+| `masktoken` (baseline) | One learned token replaces the hidden patches, plus small add-on layers (LoRA) | Yes | 54.8 |
+| `occl` (baseline) | The whole encoder fine-tuned on photos with silhouettes pasted on | No | **56.0** |
+| `occl-clean` (control) | `occl`'s recipe on photos with no silhouettes, to separate "more training" from "occlusion training" | No | 52.0 |
+
+The references are scored with no training: no fix 49.2, FLUX 52.2, and a clean photo 54.6. Two scoring passes aren't training runs. `--voc` re-scores every model with unseen PASCAL VOC person shapes. `flux_heldout.py` fills the held-out queries with FLUX.
+
 ## 1. Question
 
 **What it tests.** Can a small module trained on the query side of the hotel-trained DINOv3 recover what an occlusion mask hides, **without inpainting the photo**, well enough to match or beat FLUX plus the same frozen encoder? The proposed module is **feature-space inpainting**: from the visible patches, predict the features the hidden patches would have had on the clean query, then build the summary vector from visible plus predicted features. The gallery keeps the frozen encoder's vectors, so a deployed gallery is never re-indexed.

@@ -2,6 +2,15 @@
 
 Two CPU-only re-examinations of the baselines author's saved results on the 2,000 Hotels-50K test queries. No new encoding and no GPU. Write-up: [`notes/results/clean-reference-check.md`](../../notes/results/clean-reference-check.md). Run log: [`runs/steerable-vit/RUNS.md`](../../runs/steerable-vit/RUNS.md), rows c-01 and c-02.
 
+## Run ids at a glance
+
+`c` means a check on the baselines author's existing results. These are CPU only and train no new model.
+
+| Id | What it asks, in plain words | Script | Answer |
+| --- | --- | --- | --- |
+| c-01 | At the `low` level, FLUX-filled queries score above the clean photo. Is that real? | `low_occlusion_gap.py` | No: re-saving the file does the same, so it is file compression, not inpainting |
+| c-02 | Does any filled query beat the real pixels (`true_paste`), at any level, for any encoder? | `fill_vs_true_paste.py` | No: 1 of 405 comparisons, about what chance gives |
+
 ## 1. Question
 
 **What it tests.** In the baselines author's tables, several filled queries score *above* the clean query at the `low` occlusion level on R@100 (OpenCLIP-H, SigLIP2). Is that gap real, and if it is, does it come from the inpainted region? Then, more generally: does any fill beat the real pixels at any level?
