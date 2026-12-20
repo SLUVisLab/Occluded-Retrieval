@@ -2,6 +2,16 @@
 
 Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 
+## 2026-12-19
+
+- Merged PR #2 and PR #3 (stage 0, clean-reference check, stage-1 dev results). Stage 2 continues on branch `stage2-design`.
+- Real names replaced by GitHub usernames or role labels across the repo (it is public); local map in gitignored `data/people.env`.
+- **Stage-2 design, round 1 (jmacd867):** skip the stage-1 gate and park text prompts (may run on dev later); main claim = match or beat FLUX + hotel encoder without inpainting; Hotels-50K's released training silhouettes (`people_crops`); hole filled with black or random colours/pixels in training; query side only, gallery frozen; loss = distillation to the clean vector + retrieval loss; select on the baselines author's held-out non-test hotels, dev only for the FLUX comparison; contribution = feature-space inpainting; required baselines = black-mask, FLUX, occlusion-trained encoder without the mask, plain mask token; no GPU-hour cap, within reason. See ADR 0001 update, ADR 0002 update, ADR 0003.
+- **Stage-2 design, round 2 (jmacd867):** all recommendations accepted (Q11 to Q19): hole fill one third each black / random colour / noise; predicted features enter at block k ∈ {4, 8, 12} with the first k blocks on visible patches only; ~4-block predictor, encoder frozen; three-term loss (block-k patch features, clean vector, retrieval); silhouette placement rules; the baselines author's training data and preprocessing; matched baselines; compute rules (≤ 48 h per job, ≥ 2 GPUs free); text prompts drafted only. Spec: [`specs/stage2.md`](specs/stage2.md).
+- **Round 3 (jmacd867):** a patch is hidden if any pixel is in the hole; order of work with two check-ins (pasted-silhouette grid before training, held-out results before dev); the 10 text prompts approved as drafted.
+- **Stage 2 started (Claude, jmacd867 away until ~13:00 with "use your best judgement"):** training silhouettes downloaded; their training took 5.1 h (best at pass 13 of 16); silhouette sizing switched to area (approved with the check-in grid); held-out check made `high`-sized; all three methods smoke-tested; 4 runs of 5 h launched at 10:17 (occlusion-trained, mask-token, inpainting k = 8 and 12; k = 4 queued). Live status in the gitignored `data/stage2/STATUS.md`.
+- Hotels-50K paper (Evaluation Protocol; Results > Models): test occlusions are MS-COCO person silhouettes, the largest up to 85% of image height; training silhouettes are released separately and do not overlap the test ones; the paper trained with silhouette masking (ablation: medium R@10 9.2 → 14.1).
+
 ## 2026-12-18 (overnight, Claude alone; jmacd867 approved the jobs)
 
 - **s1-03:** The baselines author's hotel-trained DINOv3 on the dev split. At `high`, FLUX (40.9 R@10) is significantly ahead of mask-aware pooling (38.3) and visible-token encoding (36.5); black-mask 34.2, clean 44.5. This reverses the plain-DINOv2 picture; plain DINOv3 shows no difference either way, so it is the hotel training. Dev numbers match the baselines author's test numbers for clean and black-mask (R@1 32.0 / 20.7 vs 32.3 / 20.2).

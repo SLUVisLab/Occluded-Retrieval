@@ -6,7 +6,7 @@ Image search often receives query photos where part of the scene is hidden: by a
 
 This project asks how much of the lost accuracy can be recovered, and how: by **inpainting** the hidden region, by **steering** the encoder toward what is still visible, or by training the inpainter and the retrieval model **together**. The main application is hotel image search (Hotels-50K / TraffickCam).
 
-**Status (Dec 2026):** baselines are done. Next is a SteerViT steering study (see below). There is no experiment code in this repo yet. See [`notes/status.md`](notes/status.md). Terms are defined in [`GLOSSARY.md`](GLOSSARY.md).
+**Status (Dec 2026):** baselines and stages 0 to 2 are done, with the code in [`experiments/`](experiments/). Stage 3 is being designed (see below). See [`notes/status.md`](notes/status.md). Terms are defined in [`GLOSSARY.md`](GLOSSARY.md).
 
 ## What we know so far
 
@@ -21,25 +21,33 @@ Recall at 1 (R@1, %) on Hotels-50K: 2,000 queries against a 24,554-photo gallery
 - **The encoder matters more than the inpainter.** Training DINOv3 on hotels lifts clean-query R@1 from 7.0 to 32.3.
 - **Little headroom is left for inpainting** once the encoder is trained on hotels: FLUX closes about 76% of the gap between the black-mask and clean queries. The remaining 2.9 points are close to the ±2-point confidence interval at 2,000 queries.
 
+What each stage added. The stage results are R@10 at the `high` occlusion level unless stated, on a separate dev split of 1,000 hotel-disjoint queries, with paired 95% intervals in brackets. Each stage has a README in [`experiments/`](experiments/).
+
+- **Stage 0:** the SteerViT tools were checked on public data, and the paper's Fig. 6 was reproduced.
+- **Stage 1:** training-free mask methods tie FLUX on plain encoders but lose to it on the hotel-trained encoder (s1-03: FLUX 40.9 vs mask-aware pooling 38.3 R@10 at `high`).
+- **Stage 2, on dev:** the occlusion-trained encoder matches FLUX at `high` (+1.6 [−0.2, +3.4] R@10) and beats it at `medium` (+2.3 [+0.9, +3.7]), with no pixel inpainting. Feature-space inpainting does not: frozen, it is 3.4 to 3.7 below FLUX at `high` (−3.7 for `fi-k12`); fine-tuned, it is level with FLUX (−1.4 [−3.2, +0.4]) but below the occlusion-trained encoder. On unseen PASCAL VOC person shapes (held-out hotels), every trained model's gain over the frozen encoder falls, by 1.0 to 3.2 R@10 points (about half for most).
+
 Full tables for all encoders, occlusion levels and datasets (Hotels-50K, Stanford Online Products, Google Landmarks v2, COCO) are in [`notes/results/`](notes/results/).
 
 ## Where this is going
 
-1. **Now: steering with SteerViT.** SteerViT lets a text prompt decide what a frozen ViT's summary vector is about. Stage 1 uses the released DINOv2 adapter to test whether a prompt such as "headboard, carpet, wall art" moves the encoder's attention off the hidden region, and whether that helps retrieval. Stage 2, only if stage 1 works, trains our own adapter on the hotel-trained DINOv3.
-2. **Later:** joint training of the inpainter and the retrieval model.
+1. **Done: stages 0 to 2.** Stage 0 checked the SteerViT tools. Stage 1 tested training-free use of the occlusion mask. Stage 2 trained query-side modules on the hotel-trained DINOv3 and compared them with FLUX. The stage-1 gate on stage 2 was dropped, and stage 2 became mask-conditioned ([ADR 0002](docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), [ADR 0003](docs/adr/0003-feature-space-inpainting.md)). SteerViT text prompts are parked.
+2. **Now: stage 3 is being designed.** It is meant to focus on robustness to occlusion shapes that no model trained on, with fair runs: equal training steps, 3 seeds, checkpoints picked on held-out hotels and reported on dev, and timing against FLUX. None of this is decided yet.
+3. **Later:** joint training of the inpainter and the retrieval model.
 
 The plan, the reasoning and the open questions are in [`notes/plan.md`](notes/plan.md).
 
 ## Repository layout
 
 ```
-GLOSSARY.md  Project vocabulary. Use these terms in code, notes and issues.
-notes/       Project notes: status, plan, baseline results, discussion log
-docs/        Repo conventions, agent docs, and decision records (docs/adr/)
-.github/     Issue and PR templates, Dependabot
+GLOSSARY.md   Project vocabulary. Use these terms in code, notes and issues.
+notes/        Project notes: status, plan, baseline results, discussion log
+experiments/  Experiment code, one README per stage: steervit_stage0, baseline_checks, stage1, stage2
+runs/         The run log
+docs/         Repo conventions, agent docs, and decision records (docs/adr/)
+docs/figures/ Credited example figures (docs/figures/stage0/CREDITS.md)
+.github/      Issue and PR templates, Dependabot
 ```
-
-Code and experiment configs will be added as the project moves past baselines.
 
 ## Contributing
 
@@ -60,6 +68,8 @@ Code and experiment configs will be added as the project moves past baselines.
 - Stylianou et al. *Hotels-50K: A Global Hotel Recognition Dataset.* AAAI 2019.
 - Ruthardt, Gaur, Ramanan, Tapaswi, Asano. *Steerable Visual Representations* (SteerViT). ECCV 2026. [arXiv 2604.02327](https://arxiv.org/abs/2604.02327)
 - Inpainters compared: Telea (2004), LaMa (Suvorov et al., WACV 2022), MAT (Li et al., CVPR 2022), SDXL inpainting (Podell et al., 2023), ObjectClear (2025), FLUX.1 Fill (Black Forest Labs, 2024).
+- Everingham, Van Gool, Williams, Winn, Zisserman. *The PASCAL Visual Object Classes (VOC) Challenge.* IJCV 2010. We use the VOC 2012 release for the stage-0 checks and the unseen-shape test.
+- Lin et al. *Microsoft COCO: Common Objects in Context.* ECCV 2014. We use COCO 2017 photos under CC BY for the stage-0 figures; credits are in [`docs/figures/stage0/CREDITS.md`](docs/figures/stage0/CREDITS.md).
 - Encoders compared: CLIP (Radford et al., ICML 2021) and OpenCLIP, SigLIP 2 (Tschannen et al., 2025), DINOv2 (Oquab et al., 2023), DINOv3 (Siméoni et al., 2025).
 
 ## License

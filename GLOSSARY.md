@@ -75,8 +75,20 @@ Removing the hidden patches before the encoder runs, so it never sees the occlus
 _Avoid_: token dropping, masking (on its own)
 
 **Mask-conditioned adapter**:
-A small trained add-on that gives a frozen encoder the occlusion mask as an extra input, trained so that an occluded query's vector lands near its clean query's vector.
+A small trained add-on that gives a frozen encoder the occlusion mask as an extra input, trained so that an occluded query's vector lands near its clean query's vector. Only the query side changes; the gallery keeps the frozen encoder's vectors.
 _Avoid_: mask steering, mask prompt
+
+**Feature-space inpainting**:
+Filling an occlusion mask inside the encoder instead of in the photo: a trained module predicts the features the hidden patches would have had on the clean query, from the visible patches.
+_Avoid_: feature hallucination, latent inpainting
+
+**Occlusion-trained encoder**:
+An encoder fine-tuned on photos with pasted occlusion masks but never given the mask itself; the control that shows whether giving a model the mask matters.
+_Avoid_: augmented encoder, robust encoder
+
+**Training silhouette**:
+A person-shaped occlusion mask that Hotels-50K released for training, disjoint from the masks on its test photos.
+_Avoid_: training mask (on its own), people crop
 
 **Mosaic**:
 Four photos stitched into a 2×2 grid, so that no single photo's main object dominates and a prompt has to pick one out.
