@@ -123,6 +123,39 @@ Clean queries through each method (R@1 / R@10, same log): frozen 39.6 / 54.6; `f
 
 Clean queries are unchanged (the photos are the same). `occl` − `occl-clean` on VOC occlusion masks: +2.2 [+0.2, +4.2] R@10 (recomputed from `heldout_eval_voc/ranks.npz`). `data/stage2/STATUS.md` summarises the same test.
 
+### Dev comparison against FLUX (1,000 dev queries; `eval_dev.py`)
+
+Run on 2026-12-20, after jmacd867 approved it at check-in 2. No checkpoint was chosen or tuned on dev. The dev holes come from the baselines author's test occlusions, not from the training silhouette bank. The frozen encoder first reproduced s1-03 (high R@10: black 34.2, FLUX 40.8 vs 40.9, clean 44.5; fp16, as s1-03 used). Source: `data/stage2/logs/s2-eval-dev.log` and `data/stage2/dev_eval/results.csv`.
+
+`high` level, R@1 / R@10:
+
+| Model | Clean | Black | White | FLUX-filled |
+| --- | --- | --- | --- | --- |
+| frozen | 32.0 / 44.5 | 20.8 / 34.2 | 19.5 / 34.0 | 27.7 / 40.8 |
+| `fi-k4` | 32.0 / 44.5 | 23.9 / 37.4 | 23.4 / 37.5 | 24.0 / 37.4 |
+| `fi-k8` | 32.0 / 44.5 | 23.8 / 37.3 | 24.3 / 37.1 | 23.8 / 37.3 |
+| `fi-k12` | 32.0 / 44.5 | 23.9 / 37.1 | 24.4 / 36.9 | 23.9 / 37.1 |
+| `fi-ft-k8` | 32.7 / 46.0 | 27.3 / 39.4 | 27.3 / 39.5 | 27.2 / 39.5 |
+| `masktoken` | 32.6 / 45.9 | 27.2 / 39.5 | 27.1 / 39.4 | 27.1 / 39.4 |
+| `occl` | 32.7 / 46.0 | 28.6 / 42.4 | 26.6 / 40.7 | 28.9 / 42.7 |
+| `occl-clean` | 32.9 / 46.3 | 23.1 / 37.2 | 21.4 / 36.1 | 28.8 / 42.6 |
+
+Black query against frozen + FLUX (the bar to beat), R@10, `high`:
+- The frozen-encoder guessers are significantly below: `fi-k4` / `fi-k8` / `fi-k12` −3.4 / −3.5 / −3.7.
+- Three models are level with FLUX: `fi-ft-k8` −1.4 [−3.2, +0.4], `masktoken` −1.3 [−3.1, +0.5], `occl` +1.6 [−0.2, +3.4].
+- At `medium`, `occl` is significantly above FLUX: +2.3 [+0.9, +3.7].
+
+Other comparisons (black query):
+- `fi-k12` vs `occl`: −5.3 [−7.1, −3.6] at `high`.
+- `fi-ft-k8` vs `occl`: −3.0 [−4.6, −1.5] at `high`.
+- `occl` vs `occl-clean`: +5.2 [+3.3, +7.1] at `high`.
+
+What this says:
+- **The main claim holds only for the baselines.** Without pixel inpainting, the occlusion-trained encoder matches FLUX at `high` and beats it at `medium`. Our feature-space inpainting does not: frozen, it falls significantly short of FLUX, and fine-tuned it is level with FLUX but below `occl`.
+- **Training on occluded photos is what helps.** Both trained encoders score about 42.7 on FLUX-filled queries, but the clean-trained control can't handle the black hole.
+- **Fill colour.** The hidden-patch models ignore the fill colour, while `occl` loses 1.7 R@10 at `high` when the hole is white, which is what the TraffickCam app shows.
+- **At `low`,** the fine-tuned models gain about 1–2 points on clean queries as well, so that gain is general, not about occlusion.
+
 ## 5. What the evidence shows, and what it doesn't
 
 **Shows (held-out, 500 queries, training-silhouette occlusion masks unless stated)**
