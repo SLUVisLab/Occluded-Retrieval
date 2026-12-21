@@ -1,6 +1,6 @@
 # Stage 3: unseen occlusion shapes, then a confidence-weighted feature fill
 
-Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is done and scored on held-out hotels and dev (check-in C, 2026-12-21; section 6). Phase 2 is on hold: four training-free probes and one control reported on 2026-12-21 (section 6), and what gets built next is not decided. The test set and dev-2 are untouched.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
+Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is done and scored on held-out hotels and dev (check-in C, 2026-12-21; section 6). Four training-free probes and one control reported on 2026-12-21 (section 6). After them the trained phase-2 runs were parked (Q41), and the one positive result got three follow-up checks (Q42): two are in (section 6), and the prior-work search was paused part-way. The test set and dev-2 are untouched.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
 
 ## Run names at a glance
 
@@ -13,7 +13,7 @@ Phase-1 runs are named `occl-<mix>-s<seed>`. `occl` means occlusion-trained, as 
 | `occl-rect-s0..2` (weak baseline) | Rectangles only (random erasing) | No |
 | `smoke-mixed`, `smoke-rect` | 100- and 30-step smoke tests of the trainer, not results | No |
 
-Phase 2 (not started) will train `fill`, `fill-conf`, `fill-conf-ret` and `dfpc-layer` on a frozen `occl-mixed`.
+Phase 2 (parked, Q41) was to train `fill`, `fill-conf`, `fill-conf-ret` and `dfpc-layer` on a frozen `occl-mixed`.
 
 ## 1. Question
 
@@ -192,8 +192,9 @@ R@10, mean fill, mean over 3 seeds ± spread:
 
 ### What the evidence shows, and what it doesn't
 
-- **Occlusion training transfers across hole shapes.** An encoder trained with person silhouettes copes with object-shaped and scribbled holes as well as one that trained on them. Varied training shapes buy nothing measurable; rectangles cost a little.
+- **Occlusion training transfers across hole shapes.** An encoder trained with person silhouettes copes with object-shaped and scribbled holes as well as one that trained on them. Varied training shapes buy nothing measurable; rectangles cost a little. Black et al. (IJCV 2021) reported the same on Hotels-50K with a ResNet-18: "the specific strategies used for augmentation were less relevant than including some robustness to occlusions at all for this domain". Ours is a re-test on a 2025 encoder with held-out shape banks.
 - **This is the Hotels-50K recipe, not a new method** (see "Run names at a glance"). What is measured here is that it holds on a 2025 encoder, query side only, and matches a 2024 diffusion inpainter at a fraction of the cost.
+- **The comparison with inpainting is not new either.** Black et al. (IJCV 2021) compared inpainting with occlusion-augmented training on Hotels-50K, the 2019 silhouette recipe included, and found inpainting ahead at both levels (top-10 at `high`: best inpainter .033, silhouette training .025, best augmentation .028, masked .015, clean .072). They conclude that "image inpainting should be the preferred approach". Here the two are about level. Their setting differs in the encoder (ResNet-18), the inpainters (2019-era), the gallery (re-encoded by each trained model, about a million images) and the test set, so we cannot say which difference changes the order. They never score a filled query on an occlusion-trained encoder and never combine the two, which is what the probes below do.
 - **Part of the gain is general.** The trained encoders also score higher on clean photos (dev `high`: 44.5 → 46.2), so the comparison that isolates occlusion is stage 2's `occl` against `occl-clean` (+5.2 at dev `high`).
 - **Not shown:** anything on the test set or dev-2; holes drawn with the real app; whether the brush and free-form generators resemble what investigators draw.
 
@@ -235,7 +236,34 @@ In probes 1 and 2 a patch counts as hidden if any of its pixels differs between 
 - **A FLUX fill adds something the encoder lacks, on top of the hole vector.** One fill alone is level with the hole query. Summed with the hole vector it gains +1.7 (the other four fills, one at a time: +1.4 to +2.0), and five fills gain +2.4, which is 2.4 of the 4.0 points available. Cheap fills summed the same way gain nothing, so this is not an averaging effect. Cost: 6.5 to 6.8 s per fill on an A100.
 - **Patch re-ranking is not an occlusion fix.** With frozen gallery patches its best row gains +1.8 on clean queries against +1.6 on hole queries, and visible-only and all-patch matching swap places between `high` and `medium`. It needs gallery patch features (about 7.4 GB for this gallery at 16-bit).
 - **Query expansion hurts.** The right hotel is at rank 1 for 28% of queries, so averaging in the top neighbours mostly pulls the query toward a wrong hotel.
-- **Not shown:** dev-2 or the test set; the five-fill rows at `low` and `medium` (five fills exist only for `high`); the app's own inpainter in place of FLUX; whether the sum and re-ranking add up. Rows marked "best of" are read off dev, so they are optimistic.
+- **Not shown:** dev-2 or the test set; the five-fill rows at `low` and `medium` (five fills exist only for `high`); the app's own inpainter in place of FLUX. Rows marked "best of" are read off dev, so they are optimistic.
+
+### Follow-up checks on the hole + fill sum (Q42, 2026-12-21; `probe_levels.py`, `probe_stack.py`)
+
+Two more training-free checks with the same gates. "Sum" is the normalised sum of the hole vector and one FLUX fill's vector. `occl-mixed`, mean of 3 seeds; "seeds" counts the seeds whose 95% paired interval excludes zero. **The prior-work search (Q42) was paused part-way: [`notes/literature/stage3-fill-fusion-prior-work.md`](../../notes/literature/stage3-fill-fusion-prior-work.md). It already lists close precedents for adding the fill vector and for several fills (MoDE, arXiv 2505.04306, for occluded faces; DAR, arXiv 2501.15379, for text queries), so these rows are re-tests in a new setting, not new.**
+
+Does the sum hold at smaller holes? (Only one FLUX fill exists at `low` and `medium`.)
+
+| Level | Hole query R@10 | One FLUX fill | Sum | Clean | Sum − hole, R@10 | Seeds | Sum − hole, R@1 | Seeds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `low` | 46.0 | 45.8 | 45.9 | 46.3 | −0.1 | 0 of 3 | −0.1 | 0 of 3 |
+| `medium` | 44.1 | 43.9 | 44.7 | 45.7 | +0.6 | 1 of 3 | +1.6 | 3 of 3 |
+| `high` | 42.2 | 42.8 | 44.0 | 46.2 | +1.7 | 3 of 3 | +1.1 | 1 of 3 |
+| All three, photos resampled | | | | | +0.7 | 2 of 3 | +0.8 | 3 of 3 |
+
+Do the sum and patch re-ranking add up? One re-ranking row was named before the run: `head` space, gallery patches from the frozen encoder, visible patches of the hole image, global score plus patch score.
+
+| Query | Dev `high` R@10 | Dev `medium` R@10 |
+| --- | --- | --- |
+| Hole query | 42.2 | 44.1 |
+| Hole query + re-ranking | 43.8 | 45.1 |
+| Sum | 44.0 | 44.7 |
+| Sum + re-ranking | 44.7 | 46.1 |
+
+- **The sum's gain grows with the hole.** Nothing at `low`, where the clean photo itself is only +0.3 ahead; clear at R@10 only at `high`.
+- **"Add, don't replace" is not uniform.** At `medium` the fill alone matches the sum at R@1 (+1.9 against +1.6 over the hole query). Over the three levels the sum beats the fill alone by +0.6 at R@10 (3 of 3 seeds) and ties it at R@1.
+- **The sum does less harm than the fill alone.** At `high` it helps 30 queries and harms 13 at R@10; the fill alone helps 40 and harms 34.
+- **The sum and re-ranking overlap.** Together they beat the hole query by +2.5 at `high` and +2.0 at `medium` (3 of 3 seeds each), against +3.3 if the separate gains at `high` simply added. Re-ranking on top of the sum adds +0.8 at `high` (0 of 3) and +1.4 at `medium` (2 of 3); the sum on top of re-ranking adds +0.9 (1 of 3) and +1.0 (2 of 3).
 
 ## 7. Reproduce
 
@@ -277,6 +305,8 @@ python experiments/stage3/probe_fill.py      # oracle fill at blocks 0 / 4 / 8 /
 python experiments/stage3/probe_select.py    # when does a FLUX fill help: signals, AUROC, pre-set rules
 python experiments/stage3/probe_rerank.py    # patch-level re-ranking of the top 100; query expansion
 python experiments/stage3/probe_blend.py     # control: cheap fills, number of FLUX fills, weight curve (after probe_select)
+python experiments/stage3/probe_levels.py    # Q42: the hole + fill sum at low / medium / high (after probe_blend)
+python experiments/stage3/probe_stack.py     # Q42: the sum together with patch re-ranking (after probe_rerank and probe_blend)
 ```
 
 ## 8. Files
@@ -291,6 +321,7 @@ python experiments/stage3/probe_blend.py     # control: cheap fills, number of F
 | [`probe_fill.py`](probe_fill.py) | Q40 probes 1 and 2: oracle fill at each block, and ignoring the hole |
 | [`probe_select.py`](probe_select.py), [`probe_blend.py`](probe_blend.py) | Q40 probe 3 and its control: when a FLUX fill helps, and summing hole and fill vectors |
 | [`probe_rerank.py`](probe_rerank.py) | Q40 probe 4: patch-level re-ranking of the top 100, and query expansion |
+| [`probe_levels.py`](probe_levels.py), [`probe_stack.py`](probe_stack.py) | Q42 follow-ups: the hole + fill sum at every level, and the sum together with patch re-ranking |
 | [`build_dev2_split.py`](build_dev2_split.py) | The dev-2 split |
 | [`checkin_grid.py`](checkin_grid.py) | Check-in A grids (local only) |
 | [`precheck_colour.py`](precheck_colour.py), [`precheck_portable.py`](precheck_portable.py) | Training-free pre-checks |

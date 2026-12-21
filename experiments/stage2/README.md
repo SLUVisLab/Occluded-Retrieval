@@ -9,7 +9,7 @@ Stage-2 runs have names instead of numbers. Each one trains the query side for 5
 - `fi` means feature-space inpainting (our method).
 - `k` is the encoder block where the guess goes in.
 - `ft` means the encoder was fine-tuned too.
-- `occl` means occlusion-trained. Occlusion training is the recipe of the Hotels-50K paper (AAAI 2019, arXiv 1901.11397), which trained its network on photos with person-silhouette occlusions and released the training silhouettes we use. We re-test that 2019 recipe on a 2025 encoder (the hotel-trained DINOv3; DINOv3 was released in August 2025), on the query side only, and against 2024 diffusion inpainting (FLUX.1 Fill), none of which existed in 2019.
+- `occl` means occlusion-trained. Occlusion training is the recipe of the Hotels-50K paper (AAAI 2019, arXiv 1901.11397), which trained its network on photos with person-silhouette occlusions and released the training silhouettes we use. We re-test that 2019 recipe on a 2025 encoder (the hotel-trained DINOv3; DINOv3 was released in August 2025), on the query side only, and against 2024 diffusion inpainting (FLUX.1 Fill), none of which existed in 2019. The comparison of occlusion training with inpainting on Hotels-50K was first made by Black et al. (IJCV 2021), who found inpainting ahead with a ResNet-18 and 2019-era inpainters; the dev comparison below is a re-test of it.
 
 | Name | What was trained, in plain words | Knows where the hole is? | R@10 (held-out) |
 | --- | --- | --- | --- |
