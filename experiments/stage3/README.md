@@ -1,6 +1,6 @@
 # Stage 3: unseen occlusion shapes, then a confidence-weighted feature fill
 
-Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is done and scored on held-out hotels and dev (check-in C, 2026-12-21; section 6). Phase 2 is on hold while four training-free probes measure how much a fill, a confidence signal and re-ranking could gain. The test set and dev-2 are untouched.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
+Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is done and scored on held-out hotels and dev (check-in C, 2026-12-21; section 6). Phase 2 is on hold: four training-free probes and one control reported on 2026-12-21 (section 6), and what gets built next is not decided. The test set and dev-2 are untouched.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
 
 ## Run names at a glance
 
@@ -203,7 +203,39 @@ R@10, mean fill, mean over 3 seeds ± spread:
 - On stage 2's `occl`, a FLUX-filled query scores 42.7 against 42.4 for the hole query: FLUX helps 42 queries and harms 39. A per-query oracle would reach 46.6; the same oracle over two trivial fills reaches about 43.5.
 - The right hotel is in the top 100 for 57.9% of queries, against 42.2% in the top 10.
 
-So phase 2 is on hold while four training-free probes run (spec Q40): an oracle fill, ignoring the hole, predicting when a fill helps, and mask-aware re-ranking.
+So phase 2 went on hold for four training-free probes (spec Q40); their results follow.
+
+### Training-free probes (Q40, 2026-12-21; `probe_*.py`)
+
+Four probes and one control on the phase-1 checkpoints: no training, dev and held-out only, every row fixed before it ran. Each script stops unless it reproduces check-in C's saved ranks for 100% of queries. The table is dev `high`, R@10, `occl-mixed` (mean of 3 seeds). The last column counts the seeds whose 95% paired interval against the hole query excludes zero.
+
+| Probe | Query | R@10 | vs hole query | Seeds |
+| --- | --- | --- | --- | --- |
+| | Hole query, mean fill | 42.2 | | |
+| | Clean query, same encoder | 46.2 | +4.0 | 3 of 3 |
+| 1. Oracle fill | The true clean-photo tokens put into the hidden positions after block 4 / 8 / 12 | 46.3 / 46.2 / 46.3 | +4.0 / +4.0 / +4.0 | 3 of 3 each |
+| | The same, with the hidden patches blocked from attention up to the insert | 46.0 / 45.1 / 45.6 | +3.8 / +2.9 / +3.3 | 3 of 3 each |
+| 2. Ignore the hole | Hidden patches left out of the final average | 41.8 | −0.5 | 0 of 3 |
+| | Hidden patches blocked from attention: visible-only average / normal average | 38.2 / 37.6 | −4.0 / −4.7 | 3 of 3 each |
+| 3. When does a fill help? | One FLUX fill | 42.8 | +0.6 | 0 of 3 |
+| | Mean of five FLUX fills' vectors | 44.0 | +1.7 | 2 of 3 |
+| | Hole vector + one FLUX fill's vector | 44.0 | +1.7 | 3 of 3 |
+| | Hole vector + mean of five FLUX fills | 44.6 | +2.4 | 3 of 3 |
+| | Best of five pre-set rules that pick or weight per query | 43.5 | +1.2 | 3 of 3 |
+| Control | Hole vector + cheap fills (black, white, random colour, noise) or a mirrored copy; five rows | 42.0 to 42.3 | −0.3 to +0.1 | 0 of 3 each |
+| 4. Re-ranking | Top 100 re-ranked on patch features, gallery patches from the frozen encoder (best of 12 rows, read off dev) | 43.9 | +1.6 | 2 of 3 |
+| | The same with the gallery re-encoded by the trained encoder, so no longer query-side (best of 12 rows) | 44.7 | +2.5 | 3 of 3 |
+| | Query expansion with the top 1, 3, 5 or 10 neighbours | 36.7 to 39.5 | −5.6 to −2.8 | 3 of 3 each |
+
+In probes 1 and 2 a patch counts as hidden if any of its pixels differs between the hole query and the clean photo (the hole plus the resize bleed: 106.6 of 196 patches on average at `high`). "Hole vector + fill vector" is the normalised sum of the two query vectors, one search.
+
+- **The room is small, and where the fill enters does not matter at `high`.** A perfect fill is worth +4.0 at dev `high`, +1.6 at `medium` and +1.8 on held-out VOC-B. At `high` it is the same after block 4, 8 or 12 (Q35); on held-out it is +1.9 / +1.0 / +0.7 (500 queries, seed spread about 0.6). Blocking the hidden patches before the insert, as stage 2's feature inpainter does, loses up to about a point.
+- **The trained encoder already uses the hole positions.** Leaving them out of the average changes nothing measurable, and blocking them costs 4 to 5 points. On the frozen encoder leaving them out gains +3.1 [+1.5, +4.8]. So a fill-confidence weight can only protect against a bad guess here; any gain has to come from a guess that beats what the encoder already writes there.
+- **Nothing tested predicts when a fill helps.** Eight label-free signals of six kinds (agreement between fills, similarity of the hole and fill vectors, hole area, top-1 score and margin for each vector, top-10 overlap) score AUROC 0.47 to 0.52 for "the fill ranks the right hotel higher" (0.5 is chance). The score-based signals do predict whether a query succeeds at all (0.76 to 0.80), with or without the fill. Every picking rule ends below the plain sum.
+- **A FLUX fill adds something the encoder lacks, on top of the hole vector.** One fill alone is level with the hole query. Summed with the hole vector it gains +1.7 (the other four fills, one at a time: +1.4 to +2.0), and five fills gain +2.4, which is 2.4 of the 4.0 points available. Cheap fills summed the same way gain nothing, so this is not an averaging effect. Cost: 6.5 to 6.8 s per fill on an A100.
+- **Patch re-ranking is not an occlusion fix.** With frozen gallery patches its best row gains +1.8 on clean queries against +1.6 on hole queries, and visible-only and all-patch matching swap places between `high` and `medium`. It needs gallery patch features (about 7.4 GB for this gallery at 16-bit).
+- **Query expansion hurts.** The right hotel is at rank 1 for 28% of queries, so averaging in the top neighbours mostly pulls the query toward a wrong hotel.
+- **Not shown:** dev-2 or the test set; the five-fill rows at `low` and `medium` (five fills exist only for `high`); the app's own inpainter in place of FLUX; whether the sum and re-ranking add up. Rows marked "best of" are read off dev, so they are optimistic.
 
 ## 7. Reproduce
 
@@ -238,6 +270,13 @@ python experiments/stage3/eval_phase1.py
 python experiments/stage3/shapes_q34.py bank_a
 python experiments/stage3/shapes_q34.py sheets
 python experiments/stage3/eval_shapes.py
+
+# 8. training-free probes (Q40): one GPU, a few minutes each; each stops unless it reproduces check-in C's ranks.
+#    probe_select and probe_blend need the five FLUX fills of dev high (stage 1, run s1-04)
+python experiments/stage3/probe_fill.py      # oracle fill at blocks 0 / 4 / 8 / 12; ignoring the hole
+python experiments/stage3/probe_select.py    # when does a FLUX fill help: signals, AUROC, pre-set rules
+python experiments/stage3/probe_rerank.py    # patch-level re-ranking of the top 100; query expansion
+python experiments/stage3/probe_blend.py     # control: cheap fills, number of FLUX fills, weight curve (after probe_select)
 ```
 
 ## 8. Files
@@ -249,6 +288,9 @@ python experiments/stage3/eval_shapes.py
 | [`phase1_common.py`](phase1_common.py) | Shared pieces: imports from stage 2, held-out queries with VOC holes, in-memory paint, encoder loading |
 | [`eval_phase1.py`](eval_phase1.py) | Check-in C scoring on held-out VOC-B and dev |
 | [`shapes_q34.py`](shapes_q34.py), [`eval_shapes.py`](eval_shapes.py) | Q34: non-person VOC object outlines and DeepFill v2 free-form strokes, and their scoring on the held-out photos |
+| [`probe_fill.py`](probe_fill.py) | Q40 probes 1 and 2: oracle fill at each block, and ignoring the hole |
+| [`probe_select.py`](probe_select.py), [`probe_blend.py`](probe_blend.py) | Q40 probe 3 and its control: when a FLUX fill helps, and summing hole and fill vectors |
+| [`probe_rerank.py`](probe_rerank.py) | Q40 probe 4: patch-level re-ranking of the top 100, and query expansion |
 | [`build_dev2_split.py`](build_dev2_split.py) | The dev-2 split |
 | [`checkin_grid.py`](checkin_grid.py) | Check-in A grids (local only) |
 | [`precheck_colour.py`](precheck_colour.py), [`precheck_portable.py`](precheck_portable.py) | Training-free pre-checks |
