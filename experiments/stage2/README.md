@@ -1,199 +1,245 @@
-# Stage 2: query encoders trained on the hotel-trained DINOv3, selected on held-out hotels
+# Experiment 2: Filling in features instead of pixels
 
-Stage 2 trains small, query-side modules (and two controls) on the baselines author's hotel-trained DINOv3 so that an occluded query lands near its clean query, and compares them with FLUX plus the same frozen encoder. **Status: trained and selected on held-out hotels, then scored once on the 1,000 dev queries (section 4, "Dev comparison against FLUX"). The test set is untouched.** Spec: [`notes/specs/stage2.md`](../../notes/specs/stage2.md). Design records: [ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md). The run records are in `data/stage2/STATUS.md` and `data/stage2/logs/`, which are gitignored, so this README is the public copy of the numbers.
+_Called **stage 2** in the folder names and notes. Finished on December 20, 2026. Models were chosen on held-out hotels and scored once on the dev split; the test queries are untouched._
 
-## Run names at a glance
+## Premise
 
-Stage-2 runs have names instead of numbers. Each one trains the query side for 5 hours and is scored on the 500 held-out queries.
+TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so the search has to work with a hole in it. An image encoder turns the photo into a vector, and that vector is compared with a **gallery** of photos whose hotels are known. Hotels-50K, a public dataset built for this task, provides test photos with person-shaped holes in three sizes, called `low`, `medium` and `high`, which hide a median of about 1%, 14% and 26% of the photo.
 
-- `fi` means feature-space inpainting (our method).
-- `k` is the encoder block where the guess goes in.
-- `ft` means the encoder was fine-tuned too.
-- `occl` means occlusion-trained. Occlusion training is the recipe of the Hotels-50K paper (AAAI 2019, arXiv 1901.11397), which trained its network on photos with person-silhouette occlusions and released the training silhouettes we use. We re-test that 2019 recipe on a 2025 encoder (the hotel-trained DINOv3; DINOv3 was released in August 2025), on the query side only, and against 2024 diffusion inpainting (FLUX.1 Fill), none of which existed in 2019. The comparison of occlusion training with inpainting on Hotels-50K was first made by Black et al. (IJCV 2021), who found inpainting ahead with a ResNet-18 and 2019-era inpainters; the dev comparison below is a re-test of it.
+The usual fix is to repaint the hole before searching. The best inpainter we know for this is FLUX.1 Fill, a large image generator that takes about 6.8 seconds per photo. Experiment 2 asks whether a small trained module can recover what the hole hides **without repainting the photo**, well enough to match or beat FLUX.
 
-| Name | What was trained, in plain words | Knows where the hole is? | R@10 (held-out) |
+[Experiment 1](../stage1/README.md) left a gap. With an encoder trained on hotel photos, a photo with a `high` hole painted black (the **black-mask query**) finds the right hotel in its top ten 34.2% of the time. This score is called R@10. The same photo with nothing hidden (the **clean query**) reaches 44.5. Repainting the hidden part with FLUX reaches 40.9, while the best training-free use of the mask reaches only 38.3. Using the mask was not enough on its own, so Experiment 2 trains something.
+
+The short answer is that our proposed method did not beat FLUX. A simpler and older idea did better: fine-tuning the encoder on photos with holes in them, which matches FLUX without repainting anything.
+
+## What is feature-space inpainting?
+
+An inpainter such as FLUX fills the hole with **pixels**. The encoder then turns those pixels into **features**, the vectors of numbers it uses to describe each patch of the photo. Search only ever uses the features. Feature-space inpainting skips the pixels and predicts the features directly: given the visible patches, a small module guesses what the encoder would have written for the hidden patches if it had seen the whole photo.
+
+This is the method we designed for this project. The general idea is not new: Hou et al. (TPAMI, [arXiv 2106.12733](https://arxiv.org/abs/2106.12733)) and Wang et al. ([arXiv 2303.01656](https://arxiv.org/abs/2303.01656)) predict the features of hidden regions to recognize partly hidden people, and I-JEPA (ICCV 2023, [arXiv 2301.08243](https://arxiv.org/abs/2301.08243)) predicts features instead of pixels to pretrain an encoder. What we test is whether it works for hotel search, with a frozen encoder and an unchanged gallery. There were four reasons to try it:
+
+- **It fixes the loss of information inside the encoder,** as a collaborator at WashU suggested, instead of editing the photo.
+- **It keeps what makes FLUX useful.** Experiment 1 showed that part of FLUX's help reaches the visible patches, which attend to the filled region inside the encoder. Methods that ignore the hole cannot get that help.
+- **It invents nothing visible.** There are no painted pixels that an investigator could mistake for evidence.
+- **It needs no labels.** The training target is the encoder's own output on the same photo without the hole.
+
+The encoder is a stack of 12 blocks. The first *k* blocks run on the visible patches only. The predictor then guesses the block-*k* features of the hidden patches, and the remaining blocks run on the visible and guessed patches together.
+
+```mermaid
+flowchart TD
+    Q["Occluded photo + occlusion mask"] -->|"visible patches only"| B1["Encoder blocks 1 to k<br/>(frozen)"]
+    B1 -->|"features of the<br/>visible patches"| P["Predictor (trained)<br/>guesses the features of<br/>the hidden patches"]
+    B1 -->|"features of the<br/>visible patches"| B2["Encoder blocks k+1 to 12<br/>(frozen)<br/>visible + guessed patches"]
+    P -->|"guessed features"| B2
+    B2 --> A["Average + linear layer<br/>= query vector"]
+    A --> S["Search the gallery"]
+
+    classDef trained fill:#fdebd8,stroke:#d08a3e,color:#4a2c0a
+    class P trained
+```
+
+## Methods compared
+
+Every method starts from the same hotel-trained encoder and changes only the **query side**. The gallery keeps the original encoder's vectors, so a gallery that is already in use never has to be encoded again. We call the original encoder **frozen**, because it is used exactly as it was trained by *the baselines author*, the lab member who ran the project's first experiment.
+
+| Name | What is trained | Trained parameters | Is it told where the hole is? |
 | --- | --- | --- | --- |
-| `fi-k4`, `fi-k8`, `fi-k12` | A small guesser fills in the hidden patches' features after block 4, 8 or 12; encoder frozen | Yes | 52.8 / 52.0 / 52.8 |
-| `fi-ft-k8` | The same guesser at block 8, with the encoder fine-tuned as well | Yes | 54.6 |
-| `masktoken` (baseline) | One learned token replaces the hidden patches, plus small add-on layers (LoRA) | Yes | 54.8 |
-| `occl` (baseline) | The whole encoder fine-tuned on photos with silhouettes pasted on | No | **56.0** |
-| `occl-clean` (control) | `occl`'s recipe on photos with no silhouettes, to separate "more training" from "occlusion training" | No | 52.0 |
+| `fi-k4`, `fi-k8`, `fi-k12` | Feature-space inpainting after block 4, 8 or 12 (**our method**) | 7.69M | Yes |
+| `fi-ft-k8` | The same at block 8, with the encoder fine-tuned as well | 93.72M | Yes |
+| `masktoken` | A plain alternative to guessing | 7.08M | Yes |
+| `occl` | The whole encoder, on photos with holes | 86.03M | No |
+| `occl-clean` | The whole encoder, on photos without holes | 86.03M | No |
 
-The references are scored with no training: no fix 49.2, FLUX 52.2, and a clean photo 54.6. Two scoring passes aren't training runs. `--voc` re-scores every model with unseen PASCAL VOC person shapes. `flux_heldout.py` fills the held-out queries with FLUX.
+### Feature-space inpainting
 
-## 1. Question
+Three versions differ only in where the guess enters the encoder: after block 4, 8 or 12. At block 12 the predictor guesses the final features directly. A fourth version, `fi-ft-k8`, also fine-tunes the encoder, to see whether that is what helps.
 
-**What it tests.** Can a small module trained on the query side of the hotel-trained DINOv3 recover what an occlusion mask hides, **without inpainting the photo**, well enough to match or beat FLUX plus the same frozen encoder? The proposed module is **feature-space inpainting**: from the visible patches, predict the features the hidden patches would have had on the clean query, then build the summary vector from visible plus predicted features. The gallery keeps the frozen encoder's vectors, so a deployed gallery is never re-indexed.
+### A plain mask token
 
-**Why it was asked.** Stage 1 (s1-03, dev, `high`, R@10) found that on the hotel-trained encoder FLUX (40.9) beats the training-free mask methods (mask-aware pooling 38.3, visible-token encoding 36.5), with the black-mask query at 34.2 and the clean query at 44.5. A training-free use of the occlusion mask was not enough, so stage 2 trains something. It also needs controls that separate "the model got the occlusion mask" from "the model was trained on occluded photos" (see section 3).
+`masktoken` replaces every hidden patch with the same learned vector, which tells the encoder "something is missing here" without guessing what. Small add-on layers (LoRA) let the encoder adapt to it. It has about as many trained parameters as the predictor, so comparing the two shows whether guessing the features is worth more than marking the hole.
 
-### Why feature-space inpainting
+### Occlusion training
 
-In one sentence: skip the pixels, and predict the frozen encoder's features for the hidden patches directly. The project documents give these reasons:
+`occl` fine-tunes the whole encoder on photos with person silhouettes pasted on. It is never told where the hole is; it simply learns to give an occluded photo nearly the same vector as the clean one.
 
-- **Fix the information loss inside the model, not the photo.** The WashU collaborator's suggestion; he also said inpainting adds a synthetic-to-real gap ([log, 2026-12-18](../../notes/log.md), "The WashU collaborator's message"; [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md)).
-- **Keep what a fill gives the hotel-trained encoder.** Pooling only the visible patches of a FLUX-filled query scores 40.6 R@10 against 38.3 on the black-mask query, so the fill helps the visible patches through attention, and mask-aware pooling and visible-token encoding throw that away ([ADR 0003](../../docs/adr/0003-feature-space-inpainting.md); [stage-1 results](../../notes/results/steervit-stage1.md), s1-03).
-- **Cheaper, nothing invented, no labels.** ADR 0003 calls it far cheaper than a diffusion inpainter, with no painted pixels an investigator could mistake for evidence, and the frozen encoder's features of the clean photo are the target. It gives no per-query cost figure.
-- **Query side only.** The gallery keeps the frozen encoder's vectors, so nothing is re-indexed ([ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md), update of 2026-12-19).
+Training on pasted silhouettes is not our idea. It is the recipe of the [Hotels-50K paper](https://arxiv.org/abs/1901.11397) (Stylianou et al., AAAI 2019), which also released the training silhouettes we use. We include it as a baseline and re-test it on a 2025 encoder. What differs here is that only the query side is trained, and that the target is the original encoder's vector of the clean photo.
 
-The result that motivated it is s1-03 (dev, `high`, R@10, [`RUNS.md`](../../runs/steerable-vit/RUNS.md)): FLUX 40.9 beats mask-aware pooling 38.3 (−2.6 [−4.5, −0.7]) and visible-token encoding 36.5 (−4.4 [−6.4, −2.4]); black-mask query 34.2, clean query 44.5.
+### Clean training, as a control
 
-So far (section 5): on the training shapes, `fi-k4`, `fi-k8` and `fi-k12` tie FLUX (+0.6, −0.2, +0.6 R@10, all intervals include zero) but trail `occl` (+3.2 [+1.6, +5.0] over `fi-k12`); on unseen VOC shapes their gain over the frozen encoder is no longer significant (`fi-k12` +1.2 [−1.0, +3.4]).
+`occl-clean` repeats the `occl` recipe on photos with nothing hidden. Any fine-tuning might improve the encoder a little, so the difference between `occl` and `occl-clean` is the part that comes from training on holes.
 
-## 2. Setup
+## Setup
 
-- **Encoder:** the baselines author's DINOv3 ViT-B/16 fine-tuned on Hotels-50K, 224 px (resize short side, centre-crop), vector = mean of the final patch tokens through a 768 → 512 linear head, L2-normalised. Frozen except where a method says otherwise.
-- **Training data:** the baselines author's encoder-training index (Hotels-50K training photos of non-test hotels) minus 3,000 held-out hotels: 195,140 photos from 23,076 hotels. Each step is 64 hotels × 2 photos from different visits, with the baselines author's augmentations (random resized crop 40 to 100%, flip, colour jitter). Training hotels are asserted to share no hotel with the test set or the gallery (`data.py`).
-- **Training occlusion masks:** the 6,485 training silhouettes Hotels-50K released (disjoint from its test occlusion masks), pasted on the augmented photo. Per photo: 10% no silhouette, 10% two, otherwise one; each covers a log-uniform 0.5% to 50% of the frame, random flip and position (at least half inside the frame). The hidden region is filled one third each with black, one random colour, or random pixel noise. A patch is hidden if any of its pixels is in the occlusion mask. No test occlusion masks and no test-mask statistics are used. (The first rule in the spec, silhouette height 20 to 85%, gave a median of 5.6% hidden area and almost no `high`-sized occlusion masks, so size is sampled by area. Approved by jmacd867 with the check-in grid.)
-- **Held-out evaluation (selection and results):** 500 TraffickCam queries, one per held-out hotel, from the 3,000 held-out hotels; gallery = the 21,331 held-out photos (the 500 queries and each query's own visit are excluded when ranking). Each query gets one fixed black silhouette drawn from the 6,485 training silhouettes, covering 15% to 45% of the photo (log-uniform, about `high`, seeded by query position). With 5% to 40% the frozen encoder lost only 3.6 R@10 points, too little to separate checkpoints (spec).
-- **Metric:** rank of the first same-hotel gallery photo within the top 100, reported as R@1, R@10, R@100. Paired bootstrap over the 500 queries, 10,000 resamples, 95% (percentile, seed 0), against the frozen encoder on the same query type and against the frozen encoder on the FLUX-filled query. With 500 queries, one query is 0.2 points and R@10 intervals are about ±2 points.
-- **Methods:**
-  - `fi-k4`, `fi-k8`, `fi-k12`: feature-space inpainting, frozen encoder. Blocks 1..k run on the visible patches only; a 4-block predictor (7.69M trainable parameters) turns the block-k features plus a learned mask token at each hidden position into predicted block-k features; blocks k+1..12 run on visible plus predicted patches. k = 12 predicts the final features directly.
-  - `masktoken`: hidden patch embeddings replaced by one learned token, LoRA rank 128 on every block's qkv and proj (7.08M trainable). Gets the occlusion mask.
-  - `occl`: the occlusion-trained encoder, a full copy of the encoder fine-tuned on occluded photos (86.03M trainable), **never given the occlusion mask**. This is the Hotels-50K paper's occlusion training (2019, arXiv 1901.11397) applied to the hotel DINOv3, which is why it is a baseline here and not a contribution.
-  - `occl-clean`: the same recipe as `occl` with nothing pasted and nothing hidden (the control; `--clean_train`).
-  - `fi-ft-k8`: the k = 8 inpainter plus the whole encoder fine-tuned (93.72M trainable).
-- **Loss (all methods):** distillation of the query vector to the frozen encoder's clean vector (1 − cosine) + the baselines author's selectively contrastive retrieval loss against frozen clean vectors (asymmetric) + for the inpainters, a per-token layer-normalised MSE between predicted and frozen block-k features of the hidden patches. All three weights are 1.0 in every run (`args.json`), although the spec says the weights are chosen on held-out hotels; no weight search is recorded.
-- **Training:** AdamW (weight decay 0.05), lr 1e-4 (backbone 1e-5 where it trains), 500-step warm-up, cosine over a fixed 5 h time budget per run, seed 0. The held-out queries are scored every 1,000 steps and the checkpoint with the best R@1 + R@10 is kept.
-- **FLUX on held-out:** `flux_heldout.py` fills each query's fixed occlusion mask with FLUX.1 Fill dev (the baselines author's settings: prompt "an empty hotel room", 28 steps, guidance 30, bf16, seed 0, composited), on the 672 px square centre crop the 224 px transform keeps rather than the baselines author's 4:3 frame.
+### Four separate sets of hotels
 
-## 3. How it was isolated
+A model can look good simply because it was tuned on the photos it is scored on. Four sets of photos, with no hotels shared between training and evaluation, guard against that:
 
-- **Floor, bar and ceiling on the same queries.** Frozen encoder on the black-silhouette query (floor), on the FLUX-filled query (the bar to match or beat), on the clean query (the frozen encoder's ceiling).
-- **Does giving the model the occlusion mask matter?** `occl` (no mask, fine-tuned on silhouettes) against `masktoken` and the inpainters (get the occlusion mask).
-- **Is the gain from occlusion, or from more fine-tuning?** `occl-clean` runs the identical recipe, optimiser, loss and time budget on unoccluded photos only, so it gets the extra fine-tuning but never sees an occlusion mask. The difference `occl` − `occl-clean` is the effect of training with occlusion.
-- **Does predicting features beat a plain mask token?** `fi-k*` against `masktoken`, with similar trainable size (7.7M vs 7.1M).
-- **Is fine-tuning the encoder what helps?** `fi-ft-k8` against `fi-k8` and against `occl`.
-- **Implementation checks (`check_model.py`, fp32, exits non-zero on failure):** (1) blocking hidden patches as attention keys equals removing them, for the visible patches (relative difference under 1e-5); (2) the inpainter with nothing hidden reproduces the frozen encoder's vector, for k = 4, 8, 12; (3) the mask-token adapter at initialisation with nothing hidden reproduces it; (4) `Hotel.vector` equals the baselines author's `encode_image` (normalised). These fix the "inpainter on a clean query = frozen" row and are why `fi-k*` clean scores equal the frozen encoder's.
-- **Logged-score reproduction.** `eval_heldout.py` recomputes each run's black-silhouette R@1/R@10 from the saved checkpoint and stops if they differ from the logged best held-out score by 0.25 points or more. All seven passed (`s2-eval-*.log`, "OK").
-- **The frozen held-out score matches the baselines author's own training log.** The frozen encoder's clean held-out R@1/R@10 is 39.6 / 54.6, which the spec states equals the baselines author's training log exactly (his log is not in this repo, so this README cannot show it). This confirms the split, gallery and scoring match his.
-- **Hotels are disjoint:** training excludes the 3,000 held-out hotels, the test hotels and the gallery hotels, so held-out queries are from hotels never trained on.
-- **Unseen-shape test (`eval_heldout.py --voc`).** The held-out occlusion masks use the same 6,485 silhouette shapes as training. A model that memorised those shapes would look good on the held-out table without having learned to cope with a person-shaped occlusion mask in general. The test reruns the same 500 photos with occlusion masks from a bank of PASCAL VOC person outlines that no model trained on (same area range, same black fill). The frozen encoder is the reference on both banks.
-- **Dev and test are kept out.** Selection used the held-out queries only. Dev was scored once, after selection, for the FLUX comparison (section 4); test is kept for a finished method within the 3-score limit.
+| Set | Size | Used for |
+| --- | --- | --- |
+| Training photos | 195,140 photos from 23,076 hotels | Training |
+| Held-out hotels | 500 queries, one per hotel, against the other photos of 3,000 hotels (21,331 photos including the queries) | Choosing which checkpoint of each model to keep |
+| Dev split | 1,000 queries against the 24,554-photo gallery, as in Experiment 1 | The comparison with FLUX, scored once |
+| Test queries | 2,000 queries | Not used |
 
-## 4. Runs and results
+### How a training example is made
 
-Commands run from the repo root. Numbers: `data/stage2/logs/s2-eval-final.log` (final table, 5 runs + frozen), `s2-eval-flux.log` (adds `fi-k4`, `fi-k8`), `s2-eval-voc.log` (unseen shapes), `data/stage2/runs/*/log.jsonl` and `args.json` (training), `data/stage2/STATUS.md`.
+Each training photo gets a hole made from one of the 6,485 silhouettes that Hotels-50K released for training, which are different from the silhouettes on its test photos. 80% of photos get one silhouette, 10% get two and 10% get none. Each covers between 0.5% and 50% of the photo, at a random position. The hole is filled with black, one random color or random noise, a third of the time each, so that no model can rely on one color. A patch counts as hidden if any of its pixels is in the hole.
 
-**Training runs** (each 5 h, `train.py run`, `--workers 12`, exit 0; the tmux/GPU assignment is in `data/stage2/STATUS.md`):
+### What the models are trained to do
 
-| Run | Command (after `train.py prep`) | Trainable | GPU | Steps | Best checkpoint (step; held-out R@1 / R@10) |
+All methods share the same two goals, and the inpainters have a third:
+
+1. **Match the clean photo.** The occluded photo's vector should be close to the vector the frozen encoder gives the same photo without the hole.
+2. **Find the right hotel.** It should be closer to another photo of the same hotel than to the most similar photo of any other hotel. This is the selectively contrastive triplet loss of Xuan, Stylianou, Liu and Pless (["Hard negative examples are hard, but useful"](https://arxiv.org/abs/2007.12749), ECCV 2020), which the baselines author also used to train the encoder.
+3. **Guess the features** (inpainters only). The predicted features should match the frozen encoder's features of the real patches.
+
+Each model trained for 5 hours. It was scored on the held-out queries every 1,000 steps and after every pass over the hotels, 71 to 171 times per run, and the checkpoint with the best R@1 + R@10 was kept.
+
+### Held-out queries
+
+Each of the 500 held-out queries has one fixed black silhouette, drawn to cover 15% to 45% of the photo. Parts that fall outside the frame are cut off, so the median hole covers 19%, which is closer to `medium` than to `high` in the number of patches it hides. The silhouettes come from the same collection used in training. That raises a question: did a model learn to cope with holes, or did it only memorize those shapes? To find out, the same 500 photos were scored again with 1,190 **person outlines from PASCAL VOC**, a public dataset whose shapes no model saw in training.
+
+### Scoring and reference queries
+
+The score is recall at 10 (R@10), the share of queries for which a photo from the right hotel appears in the top ten results. R@1 and R@100 are defined the same way. Differences come with a 95% interval from a paired bootstrap over the same queries, and an interval that excludes zero is unlikely to be chance. With 500 held-out queries these intervals are about ±2 points.
+
+Three reference queries, all scored with the frozen encoder, frame every table:
+
+- **the floor**, the black-mask query with nothing done to it;
+- **the bar to beat**, the same query with its hole repainted by FLUX;
+- **the ceiling**, the clean query.
+
+### Checks on the setup
+
+- **The code does what it says.** `check_model.py` confirms that blocking the hidden patches equals removing them. It also confirms that the inpainters, and `masktoken` before training, reproduce the frozen encoder when nothing is hidden.
+- **The split matches the baselines author's.** According to the project's records, the frozen encoder's clean held-out score (39.6 R@1, 54.6 R@10) equals the one in the original training log.
+- **Saved models are the ones that were scored.** The held-out evaluation first reproduces each score logged during training, and the dev evaluation first reproduces the frozen encoder's scores from Experiment 1. Both stop if they cannot.
+
+## Results
+
+### On held-out hotels, occlusion training comes first
+
+| Query or method | R@1 | R@10 | R@100 | R@10 vs. nothing done | R@10 vs. FLUX |
 | --- | --- | --- | --- | --- | --- |
-| `occl` | `python experiments/stage2/train.py run --method occl --name occl` | 86.03M | A100 | 54,348 | 25,360; 42.2 / 56.0 |
-| `masktoken` | `... --method masktoken --name masktoken` | 7.08M | A100 | 53,484 | 45,000; 40.4 / 54.8 |
-| `fi-k12` | `... --method inpaint --k 12 --name fi-k12` | 7.69M | A4000 | 29,616 | 18,720; 37.8 / 52.8 |
-| `fi-k8` | `... --method inpaint --k 8 --name fi-k8` | 7.69M | A4000 | 26,167 | 20,360; 37.6 / 52.0 |
-| `fi-k4` | `... --method inpaint --k 4 --name fi-k4` | 7.69M | A4000 | 23,544 | 9,000; 37.6 / 52.8 |
-| `occl-clean` (control) | `... --method occl --clean_train --name occl-clean` | 86.03M | A100 | 56,934 | 39,360; 36.6 / 52.0 |
-| `fi-ft-k8` | `... --method inpaint_ft --k 8 --name fi-ft-k8` | 93.72M | A100 | 51,671 | 34,720; 41.2 / 54.6 |
-
-(Best-checkpoint steps from `log.jsonl`; the scores equal the eval's black-silhouette scores, as the eval checks.) Held-out gallery vectors: `train.py prep`, 45 s.
-
-**Held-out results, 500 queries, black silhouette 15% to 45%** (`s2-eval-final.log`, `s2-eval-flux.log`). R@10 differences are paired; `vs frozen black` is the same query type for the frozen encoder, `vs FLUX` is against the frozen encoder on the FLUX-filled query.
-
-| Query / method | R@1 | R@10 | R@100 | R@10 vs frozen black | R@10 vs FLUX |
-| --- | --- | --- | --- | --- | --- |
-| Frozen, black silhouette (no fix) | 34.4 | 49.2 | 63.2 | — | −3.0 [−5.4, −0.6] |
-| Frozen, FLUX-filled (`flux_heldout.py`) | 37.4 | 52.2 | 64.6 | +3.0 [+0.6, +5.4] | — |
-| Frozen, clean | 39.6 | 54.6 | 67.0 | +5.4 | +2.4 [+0.4, +4.4] |
-| `occl-clean` (control) | 36.6 | 52.0 | 64.4 | +2.8 [+1.4, +4.4] | −0.2 [−2.4, +2.0] |
+| _Frozen, nothing done_ | 34.4 | 49.2 | 63.2 | (floor) | −3.0 [−5.4, −0.6] |
+| _Frozen, FLUX-filled_ | 37.4 | 52.2 | 64.6 | +3.0 [+0.6, +5.4] | (bar to beat) |
+| _Frozen, clean query_ | 39.6 | 54.6 | 67.0 | +5.4 | +2.4 [+0.4, +4.4] |
 | `fi-k4` | 37.6 | 52.8 | 65.6 | +3.6 [+1.6, +5.8] | +0.6 [−1.2, +2.4] |
 | `fi-k8` | 37.6 | 52.0 | 65.6 | +2.8 [+0.4, +5.2] | −0.2 [−2.2, +1.8] |
 | `fi-k12` | 37.8 | 52.8 | 65.6 | +3.6 [+1.2, +6.0] | +0.6 [−1.2, +2.4] |
 | `fi-ft-k8` | 41.2 | 54.6 | 67.4 | +5.4 [+3.2, +7.6] | +2.4 [+0.4, +4.6] |
 | `masktoken` | 40.4 | 54.8 | 66.8 | +5.6 [+3.4, +7.8] | +2.6 [+0.8, +4.6] |
-| `occl` | 42.2 | 56.0 | 67.6 | +6.8 [+4.6, +9.2] | +3.8 [+2.0, +5.8] |
+| `occl` | **42.2** | **56.0** | **67.6** | +6.8 [+4.6, +9.2] | +3.8 [+2.0, +5.8] |
+| `occl-clean` | 36.6 | 52.0 | 64.4 | +2.8 [+1.4, +4.4] | −0.2 [−2.4, +2.0] |
 
-(The "vs frozen black" value for the frozen clean row is 54.6 − 49.2, computed here; the log prints no interval for it.) Comparisons between methods, computed from `data/stage2/heldout_eval/ranks.npz` and `ranks_5runs.npz` with the eval's bootstrap (seed 0), R@10: `occl` − `occl-clean` +4.0 [+2.0, +6.0] (R@1 +5.6 [+3.0, +8.2]); `fi-ft-k8` − `occl` −1.4 [−2.8, 0.0] (R@1 −1.0 [−3.0, +1.0]); `occl` − `fi-k12` +3.2 [+1.6, +5.0]; `masktoken` − `fi-k12` +2.0 [+0.6, +3.6]; `fi-ft-k8` − `fi-k12` +1.8 [0.0, +3.6]; `fi-k12` − `fi-k8` +0.8 [−0.6, +2.2]; `fi-k4` − `fi-k8` +0.8 [−1.0, +2.6]. The first two also appear in `data/stage2/STATUS.md`.
+_500 held-out queries, silhouettes from the training collection._
 
-Clean queries through each method (R@1 / R@10, same log): frozen 39.6 / 54.6; `fi-k4`, `fi-k8`, `fi-k12` 39.6 / 54.6 (the inpainters equal the frozen encoder on clean queries); `occl` 40.6 / 56.0 (+1.4 [+0.4, +2.6] over frozen); `masktoken` 41.0 / 55.6 (+1.0 [0.0, +2.0]); `fi-ft-k8` 41.6 / 56.4 (+1.8 [+0.6, +3.2]); `occl-clean` 41.4 / 55.4 (+0.8 [−0.6, +2.2]).
+- **Our method ties FLUX.** All three frozen-encoder versions beat doing nothing, none beats FLUX, and it makes no measurable difference where the guess enters the encoder.
+- **Guessing the features was not worth more than marking the hole.** The plain mask token, with about as many trained parameters, is 2.0 points [+0.6, +3.6] above our best inpainter.
+- **Occlusion training does better.** `occl` is 3.2 points [+1.6, +5.0] above our best inpainter, and 3.8 above FLUX.
+- **Most of that gain comes from the holes.** `occl` beats its clean-trained control by 4.0 points [+2.0, +6.0]. The control itself gains 2.8 over doing nothing, so about 40% of `occl`'s gain is general fine-tuning.
+- **Fine-tuning the encoder along with the predictor adds nothing over `occl`** (`fi-ft-k8` is −1.4 [−2.8, 0.0] against it).
 
-**Unseen shapes: the same 500 photos, occlusion masks from 1,190 PASCAL VOC person outlines** (`s2-eval-voc.log`, exit 0; GPU 4 per `STATUS.md`; the bank was cached by `silhouettes.py cache_voc`: instances of class "person", at least 2,000 pixels and 60 px high). Black, 15% to 45%. R@10 gain over the frozen encoder, shape bank of training silhouettes → VOC outlines:
+These scores flatter every trained model, because the same 500 queries were used to pick each checkpoint. The next two results do not reuse the training shapes, and the last one does not reuse the queries either.
 
-| Method | R@1 (VOC) | R@10, train shapes | R@10, VOC | R@10 gain over frozen, train shapes → VOC |
+### On shapes no model has seen, every gain shrinks
+
+| Method | Gain in R@10 over the frozen encoder, training shapes | Gain, unseen VOC outlines |
+| --- | --- | --- |
+| `occl` | +6.8 | +4.0 [+1.8, +6.4] |
+| `fi-ft-k8` | +5.4 | +2.8 [+0.4, +5.2] |
+| `masktoken` | +5.6 | +2.6 [+0.2, +5.2] |
+| `occl-clean` | +2.8 | +1.8 [+0.2, +3.4] |
+| `fi-k8` | +2.8 | +1.4 [−0.8, +3.8] |
+| `fi-k12` | +3.6 | +1.2 [−1.0, +3.4] |
+| `fi-k4` | +3.6 | +0.4 [−1.8, +2.6] |
+
+The new outlines are no harder for the frozen encoder (49.4 R@10 against 49.2), yet every trained model gains less on them. `occl` loses about 40% of its gain and stays first. The three frozen-encoder inpainters are no longer significantly better than doing nothing.
+
+Memorized shapes are not the whole explanation. `occl-clean` never saw a silhouette, and its gain fell too, so part of the drop may come from choosing checkpoints on the training shapes, or from noise. Separating these causes is the starting point of [Experiment 3](../stage3/README.md).
+
+### On the dev split, occlusion training does best and our method falls short of FLUX
+
+This is the fairest comparison, because neither the queries nor their holes played any part in choosing the models. It was run once, plus a repeat in a different number format that gave the same picture.
+
+| Query or method | `low` | `medium` | `high` | `high`, vs. FLUX |
 | --- | --- | --- | --- | --- |
-| Frozen black | 34.8 | 49.2 | 49.4 | (frozen is 34.4 / 49.2 on training shapes) |
-| `occl` | 40.2 | 56.0 | 53.4 | +6.8 → +4.0 [+1.8, +6.4] |
-| `masktoken` | 38.2 | 54.8 | 52.0 | +5.6 → +2.6 [+0.2, +5.2] |
-| `fi-ft-k8` | 39.8 | 54.6 | 52.2 | +5.4 → +2.8 [+0.4, +5.2] |
-| `occl-clean` | 36.0 | 52.0 | 51.2 | +2.8 → +1.8 [+0.2, +3.4] |
-| `fi-k12` | 36.4 | 52.8 | 50.6 | +3.6 → +1.2 [−1.0, +3.4] |
-| `fi-k8` | 35.8 | 52.0 | 50.8 | +2.8 → +1.4 [−0.8, +3.8] |
-| `fi-k4` | 35.0 | 52.8 | 49.8 | +3.6 → +0.4 [−1.8, +2.6] |
+| _Frozen, nothing done_ | 44.4 | 41.8 | 34.2 | −6.6 [−8.8, −4.5] |
+| _Frozen, FLUX-filled_ | 44.1 | 42.4 | 40.8 | (bar to beat) |
+| _Frozen, clean query_ | 44.3 | 43.9 | 44.5 | |
+| `fi-k4` | 43.8 | 40.8 | 37.4 | −3.4 [−5.4, −1.4] |
+| `fi-k8` | 44.0 | 41.0 | 37.3 | −3.5 [−5.3, −1.7] |
+| `fi-k12` | 44.0 | 40.6 | 37.1 | −3.7 [−5.6, −1.8] |
+| `fi-ft-k8` | 45.8 | 42.8 | 39.4 | −1.4 [−3.2, +0.4] |
+| `masktoken` | 45.4 | 42.7 | 39.5 | −1.3 [−3.1, +0.5] |
+| `occl` | **46.6** | **44.7** | **42.4** | +1.6 [−0.2, +3.4] |
+| `occl-clean` | 45.3 | 43.0 | 37.2 | −3.6 [−5.7, −1.5] |
 
-Clean queries are unchanged (the photos are the same). `occl` − `occl-clean` on VOC occlusion masks: +2.2 [+0.2, +4.2] R@10 (recomputed from `heldout_eval_voc/ranks.npz`). `data/stage2/STATUS.md` summarises the same test.
+_R@10, black-mask query, 1,000 dev queries. FLUX scored 40.9 in Experiment 1 and 40.8 here, a difference of a single query._
 
-### Dev comparison against FLUX (1,000 dev queries; `eval_dev.py`)
+- **Feature-space inpainting falls short of FLUX.** With a frozen encoder it is 3.4 to 3.7 points below, which is significant. With a fine-tuned encoder it is level with FLUX, but 3.0 points [−4.6, −1.5] below `occl`.
+- **Occlusion training matches FLUX at `high` and beats it at `medium`** (+2.3 [+0.9, +3.7]), with no repainting at all. The lead at `medium` holds for a black hole but not for a white one (+1.1 [−0.5, +2.7]).
+- **It replaces the repainting step rather than beating it.** The FLUX row uses the original encoder. If the clean-trained control searches with FLUX-filled photos, it scores 42.6 at `high`, the same as `occl` without them (difference −0.2 [−1.9, +1.5]).
+- **Marking the hole again beats guessing its content.** `masktoken` is 2.4 points [+1.2, +3.7] above `fi-k12`.
+- **The holes are what matter.** At `high`, `occl` beats its clean-trained control by 5.2 points [+3.3, +7.1].
+- **At `low`, much of the gain is general.** The fine-tuned models also score 1 to 2 points higher on clean queries there, so they are partly just better encoders. `occl` still leads its control by 1.3 points [+0.2, +2.5].
+- **`occl` scores 1.7 points lower [−2.9, −0.6] with a white hole,** which is how TraffickCam's search website shows it. Most of that comes from the file, not the color. The black version is the dataset's own compressed file; when we paint the hole black ourselves, in the same way as the white one, the gap is only 0.6 [−0.5, +1.8] (measured in Experiment 3). The methods that are told where the hole is do not care about its color.
 
-Run on 2026-12-20, after jmacd867 approved it at check-in 2. No checkpoint was chosen or tuned on dev. The dev holes come from the baselines author's test occlusions, not from the training silhouette bank. The frozen encoder first reproduced s1-03 (high R@10: black 34.2, FLUX 40.8 vs 40.9, clean 44.5; fp16, as s1-03 used). Source: `data/stage2/logs/s2-eval-dev.log` and `data/stage2/dev_eval/results.csv`.
+### What this decided
 
-`high` level, R@1 / R@10:
+The main claim we set out to test, that a small module on a frozen encoder can match or beat FLUX, does not hold on the dev split. With the encoder fine-tuned as well, our method is level with FLUX but below plain occlusion training. The older recipe does what we had hoped our method would do. Experiment 3 therefore builds on the occlusion-trained encoder, and first asks whether its gain survives on holes of any shape.
 
-| Model | Clean | Black | White | FLUX-filled |
-| --- | --- | --- | --- | --- |
-| frozen | 32.0 / 44.5 | 20.8 / 34.2 | 19.5 / 34.0 | 27.7 / 40.8 |
-| `fi-k4` | 32.0 / 44.5 | 23.9 / 37.4 | 23.4 / 37.5 | 24.0 / 37.4 |
-| `fi-k8` | 32.0 / 44.5 | 23.8 / 37.3 | 24.3 / 37.1 | 23.8 / 37.3 |
-| `fi-k12` | 32.0 / 44.5 | 23.9 / 37.1 | 24.4 / 36.9 | 23.9 / 37.1 |
-| `fi-ft-k8` | 32.7 / 46.0 | 27.3 / 39.4 | 27.3 / 39.5 | 27.2 / 39.5 |
-| `masktoken` | 32.6 / 45.9 | 27.2 / 39.5 | 27.1 / 39.4 | 27.1 / 39.4 |
-| `occl` | 32.7 / 46.0 | 28.6 / 42.4 | 26.6 / 40.7 | 28.9 / 42.7 |
-| `occl-clean` | 32.9 / 46.3 | 23.1 / 37.2 | 21.4 / 36.1 | 28.8 / 42.6 |
+### How this compares with earlier work
 
-Black query against frozen + FLUX (the bar to beat), R@10, `high`:
-- The frozen-encoder guessers are significantly below: `fi-k4` / `fi-k8` / `fi-k12` −3.4 / −3.5 / −3.7.
-- Three models are level with FLUX: `fi-ft-k8` −1.4 [−3.2, +0.4], `masktoken` −1.3 [−3.1, +0.5], `occl` +1.6 [−0.2, +3.4].
-- At `medium`, `occl` is significantly above FLUX: +2.3 [+0.9, +3.7].
+The main ideas in this experiment are not new. What is ours is the setting and the particular design:
 
-Other comparisons (black query):
-- `fi-k12` vs `occl`: −5.3 [−7.1, −3.6] at `high`.
-- `fi-ft-k8` vs `occl`: −3.0 [−4.6, −1.5] at `high`.
-- `occl` vs `occl-clean`: +5.2 [+3.3, +7.1] at `high`.
-
-What this says:
-- **The main claim holds only for the baselines.** Without pixel inpainting, the occlusion-trained encoder matches FLUX at `high` and beats it at `medium`. Our feature-space inpainting does not: frozen, it falls significantly short of FLUX, and fine-tuned it is level with FLUX but below `occl`.
-- **Training on occluded photos is what helps.** Both trained encoders score about 42.7 on FLUX-filled queries, but the clean-trained control can't handle the black hole.
-- **Fill colour.** The hidden-patch models ignore the fill colour, while `occl` loses 1.7 R@10 at `high` when the hole is white, which is what the TraffickCam app shows.
-- **At `low`,** the fine-tuned models gain about 1–2 points on clean queries as well, so that gain is general, not about occlusion.
-
-## 5. What the evidence shows, and what it doesn't
-
-**Shows (held-out, 500 queries, training-silhouette occlusion masks unless stated)**
-- **Hiding part of the query costs the frozen encoder 5.4 R@10; FLUX recovers 3.0 of it** (+3.0 [+0.6, +5.4], 55%).
-- **Feature-space inpainting on the frozen encoder ties FLUX; it does not beat it.** `fi-k12` and `fi-k4` are +0.6 [−1.2, +2.4] against FLUX at R@10, `fi-k8` −0.2. All three are significantly above the frozen black-mask query (+2.8 to +3.6) and none is significantly different from the others (k = 12 vs 8: +0.8 [−0.6, +2.2]). k makes no detectable difference here.
-- **Occlusion training is what helps the trained baselines:** `occl` beats the clean-training control by +4.0 [+2.0, +6.0] R@10. The control itself gains +2.8 [+1.4, +4.4] over the frozen black-mask query, so about 40% of `occl`'s +6.8 comes from extra fine-tuning on this recipe, not from occlusion. On clean queries the control is +0.8 [−0.6, +2.2].
-- **The two baselines beat the inpainters and FLUX.** `occl` is +3.2 [+1.6, +5.0] above `fi-k12` and +3.8 [+2.0, +5.8] above FLUX; `masktoken` is +2.0 [+0.6, +3.6] above `fi-k12` and +2.6 [+0.8, +4.6] above FLUX. So in this setup the main claim of the spec (a feature-space module that matches or beats FLUX) holds only as a tie, and a plain fine-tuned encoder with no mask does better.
-- **Fine-tuning the encoder together with the inpainter does not add over plain occlusion training:** `fi-ft-k8` is −1.4 [−2.8, 0.0] against `occl` (R@1 −1.0 [−3.0, +1.0]), and +1.8 [0.0, +3.6] over `fi-k12`.
-- **Giving the model the occlusion mask did not help in this comparison:** `occl` (no mask) is above `masktoken` (mask) at 56.0 vs 54.8 R@10; no paired interval was computed for that pair, and the two differ in capacity (86.03M against 7.08M trainable), so the pair does not isolate the occlusion mask.
-- **The unseen-shape test:** every trained method gains less on VOC outlines than on the training shapes, while the frozen encoder is about equally hard (49.4 vs 49.2). The gain over frozen falls by 1.0 to 3.2 R@10 points (about 40% for `occl`, half for `masktoken` and `fi-ft-k8`, two thirds for `fi-k12`). Intervals still exclude zero for `occl`, `masktoken`, `fi-ft-k8` and `occl-clean`, and include zero for all three inpainters (`fi-k12` +1.2 [−1.0, +3.4], `fi-k8` +1.4 [−0.8, +3.8], `fi-k4` +0.4 [−1.8, +2.6]). The order is similar on both banks: `occl` first, the fine-tuned baselines above the frozen-encoder inpainters; `fi-ft-k8` and `masktoken` swap places, and `occl-clean` moves above all three inpainters.
-
-**Does not show**
-- **The held-out numbers are optimistic for every trained method.** The same 500 queries, with the same occlusion masks, choose the checkpoint (best of about 70 to 170 checks by R@1 + R@10, `log.jsonl`) and produce the table. The frozen, FLUX and clean rows were not selected on, so the comparisons "trained method against FLUX" favour the trained methods by an unknown amount. Dev is the unselected check (section 4, scored once); test has not been run.
-- **The VOC drop is not purely memorised shapes.** `occl-clean` never saw a silhouette, and its gain also fell by 1.0 (2.8 → 1.8). Checkpoint selection on the specific held-out occlusion masks, or noise (±2 points), could explain part of every method's fall. The test shows that part of the gain does not carry over to new shapes, but it cannot separate memorised shapes from selection and noise. `data/stage2/STATUS.md` recommends a shape bank kept out of training for the held-out check; the VOC bank is one way, and a split of the 6,485 training silhouettes would be another. Not done.
-- **The VOC outlines are not the same distribution as dataset silhouettes** (PASCAL VOC people outlines include occluded, cropped and posed people). A drop could also reflect that.
-- **Unequal training, despite the spec's "same steps".** Runs are matched on time (5 h), not steps. The inpainters ran on RTX A4000s and took 23,544 to 29,616 steps; the baselines ran on A100s and took 53,484 to 56,934. The inpainters' held-out R@10 is nearly flat after the first couple of thousand steps (`fi-k12`: 51.8 at step 360, 51.6 at 1,720, best 52.8 at 18,720), so more steps may not close the gap, but this was not tested.
-- **`occl` has 86.03M trainable parameters against 7.69M for the inpainters (11×).** The size-matched comparison is `masktoken` (7.08M) against `fi-k*`; `occl` is a much larger change to the encoder.
-- **Fine-tuned query encoders can pass the frozen encoder's clean ceiling** (`occl` 56.0 against frozen clean 54.6, `occl` − frozen clean +1.4 [−0.6, +3.4] R@10 from `ranks.npz`), partly because they also improve clean queries (+1.4 for `occl`). Reaching 54.6 is not the same as recovering what the occlusion mask hid.
-- **FLUX on held-out is not exactly the baselines author's pipeline** (672 px square crop of the photo, not his 768 × 576 frame).
-- **No test numbers exist.** The FLUX comparison the spec calls the main claim is made on dev in section 4; the held-out version above carries the selection caveat. The `fi-k*` runs on FLUX-filled queries (the spec's secondary row) are in the log (`fi-k12` 37.2 / 53.0, `fi-k4` 38.4 / 52.8, `fi-k8` 36.6 / 51.8) and are not significantly different from the frozen encoder (+0.8, +0.6, −0.4 R@10, all with intervals including zero).
-- **Where sources disagree.** (1) The frozen black-silhouette R@10 is 49.4 in `train.py prep` (`heldout_frozen.json`, the "val before training" lines, the spec and `STATUS.md`'s first paragraph) and 49.2 in `eval_heldout.py` (`s2-eval-clean.log`, `s2-eval-final.log`): one query. This README uses 49.2, the value paired with the FLUX and trained rows. (2) `s2-eval-final.log` lists only five trained runs; `fi-k4` and `fi-k8` rows are from `s2-eval-flux.log` and `s2-eval-clean.log`, which give the same numbers for the runs they share with the final log. (3) The spec says runs use "the same steps"; they are matched on time. (4) `runs/steerable-vit/RUNS.md` has no stage-2 rows: stage-2 records live in the gitignored `data/stage2/STATUS.md`.
-- **Process:** jmacd867 approved the second check-in (held-out results before dev) on 2026-12-20; dev was then scored once with the checkpoints already chosen. Nothing in stage 2 has touched test.
-
-## 6. Reproduce
-
-**Environment:** the uv venv from [`experiments/steervit_stage0/README.md`](../steervit_stage0/README.md), plus `pandas`, `diffusers`, `accelerate`, `sentencepiece`, `protobuf` (FLUX only), `pillow`. Versions in the working environment: torch 2.14.1+cu126, torchvision 0.29.1, timm 1.0.32, pandas 2.3.3, numpy 2.2.6, diffusers 0.39.0. `train.py` and `eval_heldout.py` use `.cuda()`, so choose the GPU with `CUDA_VISIBLE_DEVICES`. Lab rules: idle GPUs only, at least 2 GPUs left free, no job over 48 h.
-
-**`data/paths.env` variables** (`experiments/local_paths.py`):
-
-| Variable | Used by |
+| Part of this experiment | Earlier work |
 | --- | --- |
-| `INPAINT_RETRIEVAL_DIR` | `data.py` (`manifests/encoder_train_index.csv.gz`, `manifests/gallery.csv`), `check_model.py` (the baselines author's `ipr` package) |
-| `H50K_DATA_DIR` | `data.py` (Hotels-50K metadata, `input/dataset/test_set.csv`) |
-| `IPR_OUTPUTS_DIR` | `model.py`, `check_model.py` (the hotel-trained checkpoint, `encoder_h50k/best.pt`) |
+| Occlusion training on pasted person silhouettes | Stylianou et al. (AAAI 2019), the Hotels-50K paper |
+| Predicting the features of the hidden region from the visible ones | Hou et al. (TPAMI, arXiv 2106.12733) and Wang et al. (arXiv 2303.01656), for recognizing partly hidden people |
+| Predicting features instead of pixels | I-JEPA (Assran et al., ICCV 2023), for pretraining an encoder |
+| The loss that pulls photos of the same hotel together | Xuan, Stylianou, Liu and Pless (ECCV 2020) |
+| Comparing inpainting with occlusion training on Hotels-50K | Black et al. (IJCV 2021) |
 
-**Data that is not a variable** (under `data/`, gitignored): the Hotels-50K training silhouettes (`people_crops/*.png` from the dataset release) in `data/datasets/hotels50k_people_crops/`; PASCAL VOC 2012 in `data/datasets/pascal_voc/` (stage 0; the unseen-shape test needs `SegmentationObject` and `SegmentationClass`); FLUX.1-Fill-dev in `data/models/` (gated, see the stage-1 README). The training silhouettes were downloaded by hand on 2026-12-19; I do not know the download URL, so take them from the Hotels-50K release.
+Our version of feature-space inpainting differs in where it is used: on hotel photos, with a known occlusion mask, inside a frozen encoder, and against a gallery that is never encoded again. We know the two person-recognition papers and I-JEPA mainly from their abstracts, so this is not a claim that nobody has done it before.
 
-**Commands, in order** (repo root):
+The last row is the closest to our results. Black et al. (IJCV 2021) made that comparison with a ResNet-18 encoder and inpainters from around 2019, and found inpainting ahead. We re-test that comparison with a 2025 encoder and a 2024 diffusion inpainter and get a different outcome: the two are level at `high`, and occlusion training is ahead at `medium`. Their setting also differs in its gallery and test set, so we cannot say which change is responsible.
+
+## What the results do not show
+
+- **There are no test results.** The 2,000 test queries have not been scored.
+- **Each model was trained once.** Without repeat runs, we cannot say how much of a difference between two models is luck. Experiment 3 trains each model three times.
+- **Training was not equal.** Every model had 5 hours, but the three frozen-encoder inpainters ran on slower GPUs and took 23,544 to 29,616 steps, against 51,671 to 56,934 for the others. Their scores were nearly flat after the first few thousand steps, so more training may not have helped, but this was not tested.
+- **The models differ in size.** `occl` trains 11 times as many parameters as the inpainters. The fair match for the inpainters is `masktoken`.
+- **Being told where the hole is was not isolated.** `occl`, which is not told, beats `masktoken`, which is, but the two also differ in size.
+- **Passing the ceiling is not the same as seeing through the hole.** On held-out hotels `occl` scores above the frozen encoder's clean query, partly because it is also better on clean photos.
+- **VOC outlines are not hotel silhouettes.** They include cropped, posed and partly hidden people, and part of the drop could come from that.
+- **FLUX was run slightly differently on the held-out photos,** on a square crop rather than the baselines author's 4:3 frame.
+- **The three goals were weighted equally.** The plan was to choose the weights on the held-out hotels, but no such search is on record.
+
+## Reproducing the experiment
+
+The plan is in [`notes/specs/stage2.md`](../../notes/specs/stage2.md), and the decisions are in [ADR 0002](../../docs/adr/0002-stage-2-adapter-conditioned-on-the-mask.md) and [ADR 0003](../../docs/adr/0003-feature-space-inpainting.md). The raw run records are in `data/stage2/STATUS.md` and `data/stage2/logs/`, which are not in git, so this README is the public copy of the numbers.
+
+### Environment and data
+
+Use the environment from [Experiment 0](../steervit_stage0/README.md#environment), plus `pandas` and `pillow`, and for FLUX also `diffusers`, `accelerate`, `sentencepiece` and `protobuf`. Versions used: torch 2.14.1+cu126, torchvision 0.29.1, timm 1.0.32, pandas 2.3.3, numpy 2.2.6, diffusers 0.39.0. Choose the GPU with `CUDA_VISIBLE_DEVICES`. On the lab machines, use idle GPUs only, leave at least two free, and keep every job under 48 hours.
+
+These paths are read from `data/paths.env`:
+
+| Variable | What it points to |
+| --- | --- |
+| `INPAINT_RETRIEVAL_DIR` | The baselines author's project: training index, gallery list and code |
+| `H50K_DATA_DIR` | The Hotels-50K metadata |
+| `IPR_OUTPUTS_DIR` | The hotel-trained encoder's checkpoint |
+
+Three more things are expected under `data/`:
+
+- the Hotels-50K training silhouettes, in `data/datasets/hotels50k_people_crops/`. They were downloaded by hand and the URL was not recorded, so take them from the Hotels-50K release;
+- PASCAL VOC 2012, in `data/datasets/pascal_voc/`;
+- FLUX.1-Fill-dev, in `data/models/`. It is gated, so accept its license on Hugging Face first.
+
+### Commands
 
 ```bash
 # 0. correctness checks (one GPU); every check line must print OK, exit 0
@@ -212,7 +258,7 @@ python experiments/stage2/train.py prep
 # 4. training, 5 h each; one GPU per run; best.pt, log.jsonl, args.json under data/stage2/runs/<name>/
 python experiments/stage2/train.py run --method occl --name occl --workers 12                      # A100, ~13.4 GB
 python experiments/stage2/train.py run --method masktoken --name masktoken --workers 12            # A100
-python experiments/stage2/train.py run --method inpaint --k 12 --name fi-k12 --workers 12          # A4000, ~7.7 GB
+python experiments/stage2/train.py run --method inpaint --k 12 --name fi-k12 --workers 12          # A4000
 python experiments/stage2/train.py run --method inpaint --k 8 --name fi-k8 --workers 12
 python experiments/stage2/train.py run --method inpaint --k 4 --name fi-k4 --workers 12
 python experiments/stage2/train.py run --method occl --clean_train --name occl-clean --workers 12  # control, A100
@@ -230,19 +276,77 @@ python experiments/stage2/eval_heldout.py --voc --workers 12
 #    expect frozen black 34.8 / 49.4, occl 40.2 / 53.4, fi-k12 36.4 / 50.6
 ```
 
-Training is not bit-for-bit repeatable: the time budget fixes the number of steps by speed, data loading is random per worker, and the baselines author's DINOv3 checkpoint must be the same file. Expect the same ordering, not the same last digit. Every held-out evaluation re-checks each run's logged score and stops on a mismatch.
+The dev comparison is `python experiments/stage2/eval_dev.py`. It first reproduces Experiment 1's frozen and FLUX scores, and stops if they differ by more than 0.15 points. There is no script for scoring the test queries yet.
 
-The dev comparison (section 4) is `experiments/stage2/eval_dev.py`; it first reproduces s1-03's frozen and FLUX numbers and stops if they differ. There is no test scoring script yet.
+Training is not repeatable to the last digit, because the time budget lets a faster machine take more steps, and the random crops, holes and fills are not controlled by the seed. Expect the same ranking of methods, not the same decimals.
 
-## 7. Files
+## Files
 
 | Script | What it does |
 | --- | --- |
-| `train.py` | `prep` caches the frozen held-out gallery vectors; `run` trains one method for a fixed time, validating on the 500 held-out queries every 1,000 steps and keeping the best checkpoint. |
-| `model.py` | The frozen hotel encoder (`Hotel`), `FeatureInpainter` (k, optionally with the encoder fine-tuned), `MaskTokenAdapter`, and `OcclusionTrained`. |
-| `data.py` | The baselines author's training/held-out split, training pairs with silhouettes pasted, and the held-out queries with their fixed occlusion masks (`ValQueries`). |
-| `silhouettes.py` | Training silhouettes and VOC person outlines: caching, area-based placement, filling the hidden region. |
-| `check_model.py` | The four exactness checks on `model.py`. |
-| `flux_heldout.py` | FLUX.1 Fill on the 500 held-out queries' fixed occlusion masks. |
-| `eval_heldout.py` | Scores every saved run on clean, black-silhouette and FLUX-filled held-out queries, with the logged-score check and paired bootstraps; `--voc` for unseen shapes. |
-| `checkin_grid.py` | Writes the check-in grid of pasted training photos under `data/` (dataset photos: never commit or share). |
+| `train.py` | `prep` encodes the held-out gallery; `run` trains one method and keeps its best checkpoint. |
+| `model.py` | The frozen encoder and the four kinds of trained model. |
+| `data.py` | The training and held-out splits, training pairs with pasted silhouettes, and the held-out queries. |
+| `silhouettes.py` | Loads, places and fills the training silhouettes and the VOC outlines. |
+| `check_model.py` | The exactness checks on `model.py`. |
+| `flux_heldout.py` | Repaints the 500 held-out queries with FLUX. |
+| `eval_heldout.py` | Scores every model on the held-out queries; `--voc` uses the unseen outlines. |
+| `eval_dev.py` | Scores every model once on the dev split, against FLUX. |
+| `checkin_grid.py` | Draws a grid of training photos with pasted holes, to check them by eye. It contains dataset photos: never commit or share it. |
+
+## Full numbers
+
+The tables above carry the story. These are the remaining numbers, kept here because the raw records are not public.
+
+**Training runs.** Each ran for 5 hours. The last column is the checkpoint that was kept.
+
+| Run | GPU | Steps | Best step | Held-out R@1 / R@10 |
+| --- | --- | --- | --- | --- |
+| `occl` | A100 | 54,348 | 25,360 | 42.2 / 56.0 |
+| `masktoken` | A100 | 53,484 | 45,000 | 40.4 / 54.8 |
+| `fi-k12` | A4000 | 29,616 | 18,720 | 37.8 / 52.8 |
+| `fi-k8` | A4000 | 26,167 | 20,360 | 37.6 / 52.0 |
+| `fi-k4` | A4000 | 23,544 | 9,000 | 37.6 / 52.8 |
+| `occl-clean` | A100 | 56,934 | 39,360 | 36.6 / 52.0 |
+| `fi-ft-k8` | A100 | 51,671 | 34,720 | 41.2 / 54.6 |
+
+**Training settings.** AdamW (weight decay 0.05), learning rate 1e-4, or 1e-5 for the encoder where it is trained, 500-step warm-up, then a cosine schedule. Each step uses 64 hotels × 2 photos from different visits, with the baselines author's augmentations (random crop of 40 to 100% of the photo, flip, color changes). The first goal is measured as 1 − cosine similarity, and the third as a layer-normalized mean squared error. The predictor has 4 transformer blocks, and `masktoken` uses LoRA of rank 128 on every block. All runs use seed 0.
+
+**Dev split at `high`, by kind of query** (R@1 / R@10):
+
+| Model | Clean | Black | White | FLUX-filled |
+| --- | --- | --- | --- | --- |
+| frozen | 32.0 / 44.5 | 20.8 / 34.2 | 19.5 / 34.0 | 27.7 / 40.8 |
+| `fi-k4` | 32.0 / 44.5 | 23.9 / 37.4 | 23.4 / 37.5 | 24.0 / 37.4 |
+| `fi-k8` | 32.0 / 44.5 | 23.8 / 37.3 | 24.3 / 37.1 | 23.8 / 37.3 |
+| `fi-k12` | 32.0 / 44.5 | 23.9 / 37.1 | 24.4 / 36.9 | 23.9 / 37.1 |
+| `fi-ft-k8` | 32.7 / 46.0 | 27.3 / 39.4 | 27.3 / 39.5 | 27.2 / 39.5 |
+| `masktoken` | 32.6 / 45.9 | 27.2 / 39.5 | 27.1 / 39.4 | 27.1 / 39.4 |
+| `occl` | 32.7 / 46.0 | 28.6 / 42.4 | 26.6 / 40.7 | 28.9 / 42.7 |
+| `occl-clean` | 32.9 / 46.3 | 23.1 / 37.2 | 21.4 / 36.1 | 28.8 / 42.6 |
+
+**Held-out hotels, clean queries** (R@1 / R@10, and the R@10 gain over the frozen encoder):
+
+| Model | Clean query | Gain |
+| --- | --- | --- |
+| frozen, and all three `fi-k*` | 39.6 / 54.6 | none (identical by design) |
+| `occl` | 40.6 / 56.0 | +1.4 [+0.4, +2.6] |
+| `masktoken` | 41.0 / 55.6 | +1.0 [0.0, +2.0] |
+| `fi-ft-k8` | 41.6 / 56.4 | +1.8 [+0.6, +3.2] |
+| `occl-clean` | 41.4 / 55.4 | +0.8 [−0.6, +2.2] |
+
+**Unseen VOC outlines** (R@1 / R@10): frozen 34.8 / 49.4, `occl` 40.2 / 53.4, `masktoken` 38.2 / 52.0, `fi-ft-k8` 39.8 / 52.2, `occl-clean` 36.0 / 51.2, `fi-k12` 36.4 / 50.6, `fi-k8` 35.8 / 50.8, `fi-k4` 35.0 / 49.8. On these outlines `occl` beats `occl-clean` by +2.2 [+0.2, +4.2] R@10.
+
+**Other held-out comparisons** (R@10):
+
+| Comparison | Difference |
+| --- | --- |
+| `masktoken` − `fi-k12` | +2.0 [+0.6, +3.6] |
+| `fi-ft-k8` − `fi-k12` | +1.8 [0.0, +3.6] |
+| `fi-k12` − `fi-k8` | +0.8 [−0.6, +2.2] |
+| `fi-k4` − `fi-k8` | +0.8 [−1.0, +2.6] |
+| `occl` − frozen clean query | +1.4 [−0.6, +3.4] |
+
+**Inpainters on FLUX-filled held-out queries** (R@1 / R@10): `fi-k4` 38.4 / 52.8, `fi-k8` 36.6 / 51.8, `fi-k12` 37.2 / 53.0. None differs significantly from the frozen encoder on the same queries.
+
+**One known mismatch.** `train.py prep`, the spec and `STATUS.md` give the frozen encoder's black-silhouette R@10 as 49.4; the evaluation gives 49.2, a difference of one query. This README uses 49.2, the value that is paired with the other rows.

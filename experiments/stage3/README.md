@@ -1,273 +1,300 @@
-# Stage 3: unseen occlusion shapes, then a confidence-weighted feature fill
+# Experiment 3: Holes of any shape, and what a fill can still add
 
-Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is done and scored on held-out hotels and dev (check-in C, 2026-12-21; section 6). Four training-free probes and one control reported on 2026-12-21 (section 6). After them the trained phase-2 runs were parked (Q41), and the one positive result got three follow-up checks (Q42): all three are in (section 6 and the literature note). The test set and dev-2 are untouched.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
+_Called **stage 3** in the folder names and notes. As of December 21, 2026: every result below was measured on held-out hotels or the dev split. The final check on a second dev split has not been scored, and the test queries are untouched._
 
-## Run names at a glance
+## Premise
 
-Phase-1 runs are named `occl-<mix>-s<seed>`. `occl` means occlusion-trained, as in stage 2. Occlusion training is the recipe of the Hotels-50K paper (AAAI 2019, arXiv 1901.11397), which trained its network on photos with person-silhouette occlusions and released the training silhouettes we use. We re-test that 2019 recipe on a 2025 encoder (the hotel-trained DINOv3; DINOv3 was released in August 2025), on the query side only, and against 2024 diffusion inpainting (FLUX.1 Fill), none of which existed in 2019. The mix is where the training holes come from; the seed (0, 1, 2) fixes every random choice, so each mix is trained three times.
+TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so the search has to work with a hole in it. An image encoder turns the photo into a vector, and that vector is compared with a **gallery** of photos whose hotels are known. One way to deal with the hole is to repaint it first. The best inpainter we know for this is FLUX.1 Fill, a large image generator that takes 6.5 to 6.8 seconds per photo.
 
-| Name | Training holes, in plain words | Knows where the hole is? |
+[Experiment 2](../stage2/README.md) found that repainting can be avoided: an encoder fine-tuned on photos with person-shaped holes does as well as FLUX. Experiment 3 asks two questions about that encoder.
+
+1. **Does it cope with holes of any shape?** It lost about 40% of its gain on person outlines it had never seen. Real investigators hide whatever is in the photo, and no two holes are the same. Part 1 tests whether training on more varied shapes fixes this.
+2. **Can filling the hole still add anything?** Part 2 measures how much room is left on top of this encoder, before any time is spent training something new.
+
+In short, the shape used in training turns out to matter very little, and there is little room left. Even a perfect guess of the hidden part would add only 4 points. What helped most was to *add* the vector of a FLUX fill to the vector of the occluded photo, instead of replacing one with the other. Comparing photos patch by patch also helped, but about as much on clean photos.
+
+## What is occlusion training?
+
+When part of a photo is hidden, its vector shifts and the search drifts toward the wrong hotels. **Occlusion training** fine-tunes the encoder on photos with holes pasted on, until an occluded photo gets nearly the same vector as the clean one. The encoder is never told where the hole is.
+
+This is not a new method. Training on pasted silhouettes is the recipe of the [Hotels-50K paper](https://arxiv.org/abs/1901.11397) (Stylianou et al., AAAI 2019). Hotels-50K is the public dataset we use throughout, and the paper also released the person silhouettes we train with. What Experiment 3 adds is a re-test in a new setting: a 2025 encoder (DINOv3), trained on the query side only to match its own vectors of clean photos, against a 2024 diffusion inpainter (FLUX.1 Fill).
+
+Three terms are used throughout:
+
+- **The frozen encoder** is a DINOv3 trained on hotel photos by *the baselines author*, the lab member who ran the project's first experiment. We use it exactly as they trained it. The gallery is always encoded with it, so a gallery that is already in use never has to be encoded again.
+- **The hole query** is the occluded photo with its hole painted one flat color, and nothing else done to it.
+- **The clean query** is the same photo with nothing hidden.
+
+## Part 1: Does the shape of the training holes matter?
+
+### Methods compared
+
+On TraffickCam's search website, investigators hide things in two ways: they click an object to select it, or they paint over it with a brush. An encoder that has only seen standing people cut out of photos might fail on either. We trained the same encoder on three mixes of holes, which differ in nothing else:
+
+| Name | Holes it is trained on | Why |
 | --- | --- | --- |
-| `occl-mixed-s0..2` | 40% person silhouettes, 30% COCO object outlines blurred into blobs, 30% thick brush strokes | No |
-| `occl-people-s0..2` | Person silhouettes only, as in stage 2 | No |
-| `occl-rect-s0..2` (weak baseline) | Rectangles only (random erasing) | No |
-| `smoke-mixed`, `smoke-rect` | 100- and 30-step smoke tests of the trainer, not results | No |
+| `occl-mixed` | 40% person silhouettes, 30% object outlines, 30% thick brush strokes | Imitates both tools on the website |
+| `occl-people` | Person silhouettes only | The recipe of Experiment 2 and of the Hotels-50K paper |
+| `occl-rect` | Rectangles only | A deliberately weak baseline |
 
-Phase 2 (parked, Q41) was to train `fill`, `fill-conf`, `fill-conf-ret` and `dfpc-layer` on a frozen `occl-mixed`.
+Each mix was trained three times with different random seeds. The spread between seeds shows how much a score moves by luck alone, and a difference between mixes that is smaller than that spread is not a difference.
 
-## 1. Question
+### Setup
 
-Real investigators hide whatever is in the photo, with the app's Select tool (click an object) or Brush tool (paint over it), and no two holes are the same. An encoder that only learned the 6,485 training silhouettes' shapes would look good on held-out photos with those shapes and fail on real ones. Stage 2's unseen-shape test showed exactly that pattern: every trained method's gain roughly halved on PASCAL VOC person outlines.
+#### Teacher and student
 
-Phase 1 asks: **does training on varied shapes (silhouettes + objects + brush) keep the gain on shapes no model has seen, compared with silhouettes only and with rectangles?** Phase 2 asks whether a clean-photo-supervised feature fill, weighted by how confident it is, adds to the best phase-1 encoder.
+Training uses two copies of the frozen encoder. The **teacher** never changes and only ever sees clean photos. The **student** is trained: it sees the same photo with a hole painted on, and learns to produce the vector that the teacher gives the clean photo.
 
-## 2. How the code works
+#### How a training example is made
 
-In plain words: there are two copies of the baselines author's hotel-trained DINOv3. The **teacher** is frozen and only ever sees clean photos; its vectors are also the gallery's vectors. The **student** is trained: it sees the same photo with a hole painted on, is never told where the hole is, and learns to produce the vector the teacher gives the clean photo, while still telling hotels apart.
-
-### The whole experiment
+The training photos are those of Experiment 2: 195,140 photos from 23,076 hotels, none of which are used for evaluation. Every time a photo is drawn it gets a fresh hole, so no input repeats exactly.
 
 ```mermaid
 flowchart TD
-    subgraph P1["Phase 1: train.py, 9 runs = 3 mixes x 3 seeds"]
-        MIX["--mix: mixed / people / rect"] --> TR["train.py main<br/>40,000 steps"]
-        SEED["--seed 0, 1, 2"] --> TR
-        TR -->|"every 1,000 steps"| VAL["validate<br/>500 held-out photos<br/>fixed VOC-A hole, mean fill"]
-        VAL -->|"best R@1 + R@10 so far?"| BEST["best.pt"]
-        VAL --> LAST["last.pt + log.jsonl"]
-    end
+    H["Pick a hotel, then 2 of its photos"] --> C["Clean photo, 224 x 224"]
+    C --> N["Draw 0, 1 or 2 holes<br/>(10% / 80% / 10% of photos)<br/>with shapes from the mix"]
+    N --> Z["Scale each hole to<br/>0.5% to 50% of the photo"]
+    Z --> F["Fill the holes, 1 in 5 each:<br/>mean color, white, black,<br/>one random color, or noise"]
+    F --> O["Occluded photo"]
+    C --> T["Teacher (frozen)"]
+    O --> S["Student (trained)"]
+    T --> TV["Target vector"]
+    S --> QV["Query vector"]
+    QV <-.->|"should match"| TV
 
-    BEST --> GATE
-    subgraph CC["Check-in C: eval_phase1.py, reports only, tunes nothing"]
-        GATE{"Gate: frozen + white,<br/>dev high R@10 = 34.0?"} -->|no| STOP["stop"]
-        GATE -->|yes| EV["score each best.pt"]
-        EV --> HO["(a) held-out 500<br/>VOC-B holes, never selected on<br/>fills: mean / white / black / clean"]
-        EV --> DEV["(b) dev 1,000<br/>official holes, low / medium / high<br/>same fills + FLUX row"]
-        HO --> REP["vs frozen, vs FLUX, fill harm/help,<br/>mean and spread over seeds, timing"]
-        DEV --> REP
-    end
-
-    REP --> NEXT["Phase 2 after jmacd867's go-ahead:<br/>fill / fill-conf / fill-conf-ret / dfpc-layer<br/>on frozen occl-mixed"]
+    classDef trained fill:#fdebd8,stroke:#d08a3e,color:#4a2c0a
+    class S trained
 ```
 
-### How one training example is made
+The object outlines come from 29,924 objects of 79 types in the public COCO dataset (no people), blurred into blobs so that only the rough shape remains. The brush strokes are generated. The varied fill colors stop the student from learning that one particular color means "hole".
 
-`ShapePairs.__getitem__` in [`train.py`](train.py), with `ShapeSampler` and `fill` in [`shapes.py`](shapes.py).
+#### What the student is trained to do
 
-```mermaid
-flowchart TD
-    H["Hotel i"] --> RNG["Random generator seeded by<br/>(seed, epoch, i)<br/>same draws whatever the worker count"]
-    RNG --> PICK["Pick 2 photos of hotel i,<br/>from different visits if possible"]
-    PICK --> AUG["load + augment<br/>stage 2's crop / flip / colour, 224 px"]
-    AUG --> CLEAN["clean photo"]
-    AUG --> SS["ShapeSampler<br/>how many holes?"]
-    SS -->|"10%"| N0["no hole"]
-    SS -->|"80%"| N1["one hole"]
-    SS -->|"10%"| N2["two holes, merged"]
-    N1 --> SRC
-    N2 --> SRC
-    SRC{"source by --mix<br/>mixed = 40 / 30 / 30"} -->|"people"| PPL["Hotels-50K training silhouette"]
-    SRC -->|"coco"| COCO["COCO object outline,<br/>blurred into a blob"]
-    SRC -->|"brush"| BR["thick overlapping<br/>brush strokes"]
-    SRC -->|"rect (occl-rect only)"| RC["rectangle"]
-    PPL --> AREA["size: area 0.5% to 50%<br/>log-uniform"]
-    COCO --> AREA
-    BR --> AREA
-    RC --> AREA
-    AREA --> HOLE["hole mask, 224 x 224 true/false"]
-    N0 --> HOLE
-    HOLE --> FILL{"fill: 1/5 each"}
-    CLEAN --> FILL
-    FILL --> F1["mean colour of visible pixels"]
-    FILL --> F2["white"]
-    FILL --> F3["black"]
-    FILL --> F4["one random colour"]
-    FILL --> F5["random noise pixels"]
-    F1 --> OCC["occluded photo<br/>painted in memory, no JPEG"]
-    F2 --> OCC
-    F3 --> OCC
-    F4 --> OCC
-    F5 --> OCC
-```
+The student has two goals, unchanged from Experiment 2:
 
-The two photos of one hotel matter for the retrieval loss: each is the other's right answer.
+- **Match the clean photo.** Its vector for the occluded photo should point the same way as the teacher's vector for the clean one.
+- **Find the right hotel.** Its vector should be closer to the *other* photo of the same hotel than to the most similar photo of any other hotel in the batch. This is the selectively contrastive triplet loss of Xuan, Stylianou, Liu and Pless (["Hard negative examples are hard, but useful"](https://arxiv.org/abs/2007.12749), ECCV 2020).
 
-### One training step
+A worked example, with photos A and B taken on two visits to the same hotel:
 
-The inner loop of `main` in [`train.py`](train.py). The loss `sct_asym` and the model wrapper `OcclusionTrained` are stage 2's, imported unchanged.
+1. The student's vector for occluded A has a similarity of 0.93 to the teacher's vector for clean A. The first loss is 1 − 0.93 = 0.07.
+2. Its similarity to the teacher's vector for photo B is 0.62, and its similarity to the closest photo of any other hotel, the impostor, is 0.55. The right hotel wins, so the second loss is a gentle push to widen the gap: softplus((0.55 − 0.62) / 0.1) ≈ 0.40.
+3. If the impostor had scored 0.66 instead, it would have beaten the right hotel. In that case the loss is simply the impostor's similarity, 0.66, so all of the training signal goes into pushing the impostor away.
 
-```mermaid
-flowchart TD
-    B["Batch: 64 hotels x 2 photos<br/>= 128 clean + 128 occluded"] --> T
-    B --> S
-    T["Teacher: frozen hotel DINOv3<br/>sees CLEAN photos"] --> G["g: 128 target vectors<br/>no gradient"]
-    S["Student: OcclusionTrained<br/>whole encoder trainable<br/>sees OCCLUDED photos, never the mask"] --> Q["q: 128 query vectors"]
-    Q --> D["Distillation: dist = 1 - cos(q_A, g_A)<br/>same photo: be the clean vector"]
-    G --> D
-    Q --> R["Retrieval: sct_asym<br/>q_A vs g of the OTHER photo of A's hotel = sp<br/>q_A vs closest wrong-hotel g = sn"]
-    G --> R
-    R --> HARD{"sn >= sp?<br/>an impostor is as close<br/>as the real hotel"}
-    HARD -->|"yes"| L1["loss = sn<br/>push the impostor away"]
-    HARD -->|"no"| L2["loss = softplus((sn - sp) / 0.1)<br/>widen the margin a bit more"]
-    D --> SUM["loss = dist + ret"]
-    L1 --> SUM
-    L2 --> SUM
-    SUM --> OPT["backward, clip grads at 1.0<br/>AdamW: backbone lr 1e-5, head lr 1e-4<br/>warm-up 500 steps, then cosine to 0"]
-    OPT --> S
-```
+Every run takes exactly 40,000 steps of 64 hotels × 2 photos. In Experiment 2 the models had equal time, which gave the faster GPUs more training.
 
-**A worked example.** Photo A and photo B are two visits to hotel 7.
-- Distillation: if the student's vector for occluded A and the teacher's vector for clean A have cosine 0.93, `dist = 0.07`.
-- Retrieval, easy case: q_A against g_B gives sp = 0.62; the closest photo of any other hotel gives sn = 0.55. The real hotel wins, and the loss is `softplus((0.55 − 0.62)/0.1) = softplus(−0.7) ≈ 0.40`, a small push to widen the gap.
-- Retrieval, hard case: if the impostor scored sn = 0.66, it beats the real hotel; the loss is then 0.66, all aimed at pushing it down. The logged `hard` is the share of photos in this case (about 0.65 during phase 1, normal for this loss, since the batch always holds the closest impostor).
+#### Choosing a checkpoint without fooling ourselves
 
-**Reading notes.**
-- `hidden_patches(hole)` is computed but unused in phase 1, since the student never gets the mask; phase 2's feature fill uses it.
-- Selection uses VOC-A holes with mean fill. `val_sil` (training silhouettes) is only logged, never used to pick a checkpoint.
-- The gallery is never re-encoded: the teacher's clean vectors are both the training target and the gallery index.
+If the same photos and holes both pick the best checkpoint and produce the final score, the score is too good. Each step here therefore uses different data:
 
-## 3. Setup
+| Data | Holes | Used for |
+| --- | --- | --- |
+| 500 held-out queries | VOC-A: 590 person outlines from PASCAL VOC | Picking the best checkpoint of each run |
+| The same 500 photos | VOC-B: 600 other person outlines | Reporting |
+| Dev split: 1,000 queries from other hotels | The dataset's official silhouettes | Reporting |
+| Dev-2: 838 queries from yet other hotels | The dataset's official silhouettes | One final check, not scored yet |
 
-- **Encoder and gallery:** the baselines author's hotel-trained DINOv3 ViT-B/16, as in stage 2. Query side only; the gallery keeps the frozen vectors.
-- **Training data:** stage 2's split, 195,140 Hotels-50K training photos of 23,076 non-test hotels (3,000 hotels held out). 40,000 steps × 128 photos = 5.1 M photo draws, about 26 passes over the photos; every draw gets a fresh augmentation, hole and fill, so no input repeats exactly.
-- **Training holes (`shapes.py`):** per photo 10% none, 80% one, 10% two; area log-uniform 0.5% to 50% of the frame. Sources: the 6,485 Hotels-50K training silhouettes; 29,924 COCO object masks of 79 classes (no people; each class at most 10% of the bank), Gaussian-blurred and thresholded into blobs; synthetic brush strokes at least 3% of the image side wide (median 21 px at 224 px), mostly overlapping strokes that cover a region. Check-in A stats over 10,000 draws: sources 40 / 29 / 30%, hidden area p10 / median / p90 0.8 / 4.6 / 25%.
-- **Fills:** 1/5 each mean colour, white, black, one random colour, random pixels, painted in memory. The official JPEG black and white dev images are never used: their compression alone moved R@10 by about 1 point.
-- **Training:** stage 2's `occl` recipe (above), fixed 40,000 steps with 500-step warm-up and cosine, bf16, 3 seeds per mix. Equal steps for every run, not equal time.
-- **Selection:** every 1,000 steps, 500 held-out TraffickCam queries (one per held-out hotel; gallery 21,331 held-out photos), each with one fixed hole from **VOC-A** (590 PASCAL VOC person outlines), 15% to 45% of the frame, mean fill. `best.pt` = best R@1 + R@10.
-- **Results (check-in C, `eval_phase1.py`):** (a) the same 500 held-out photos with **VOC-B** holes (600 other VOC outlines, never selected on), fills mean / white / black, plus clean; (b) the 1,000 dev queries, official holes at `low` / `medium` / `high`, the same fills, plus FLUX + frozen encoder. Paired bootstrap over queries (10,000 resamples, seed 0) against the frozen encoder and against FLUX; fill harm and fill help; mean and spread over seeds; encoder timing.
+No model trains on any VOC shape. The held-out queries search the other photos of 3,000 hotels that were kept out of training (21,331 photos including the queries). The dev queries search the same 24,554-photo gallery as in Experiment 1, with holes of three official sizes: `low`, `medium` and `high`, which hide a median of 1.0%, 14.0% and 26.4% of the photo. The encoder sees only the central square of the photo, where a `high` hole covers a larger share, a median of 39%. The held-out holes are smaller, with a median of 19%.
 
-## 4. How it was isolated, and the overfitting risks
+#### Scoring
 
-- **Only the holes change between mixes.** Same photos, steps, seeds, losses, fills and selection for all 9 runs; the three mixes differ in `--mix` alone.
-- **Three seeds per mix** show how much a run moves by chance alone. A difference between mixes smaller than the spread between seeds of one mix is not a difference.
-- **Overfitting to training photos.** Watched on the held-out curve: training loss keeps falling (distillation 0.088 at 5k steps → 0.069 at 40k), while the held-out score rises fast and then stays flat (VOC-A R@10 about 53 from 5k steps on, 54.2 at 40k for seed 0). Flat, not falling, means the student is not getting worse on unseen hotels, but the later steps buy little.
-- **Overfitting to the selection set.** `best.pt` is the best of 40 checks on the same 500 queries, so its VOC-A score is optimistic (picking the luckiest of many noisy scores). With 500 queries one query is 0.2 points and an R@10 interval is about ±2 points. That is why VOC-A numbers are never reported as results.
-- **What is independent of selection.** VOC-B uses different shapes but the **same 500 photos and gallery** as VOC-A, so it removes shape bias but not photo bias. **Dev** (1,000 queries, other hotels, official holes) is fully independent. **Dev-2** (838 queries) is scored once for the final stage-3 table, and **test** (2,000 queries) at most 3 times at the very end.
-- **Unseen shapes kept apart.** No model trains on VOC; VOC-A only selects, VOC-B only reports, split by VOC 2012's own segmentation train (VOC-A) and val (VOC-B) image lists, which share no image (`shapes.py voc_split`).
-- **Fill fairness.** The fill reaches only encoders that see hole pixels, and every table shows mean, white and black, so no method wins on fill choice.
+The score is recall at 10 (R@10): the share of queries for which a photo from the right hotel appears in the top ten results. Differences come with a 95% interval from a paired bootstrap over the same queries, and an interval that excludes zero is unlikely to be chance. For trained models, tables show the mean over the three seeds, ± their standard deviation. "3 of 3 seeds" means that the interval excluded zero in all three runs. The three runs share the same queries, so this shows that a result does not depend on the training seed; it is not three independent confirmations.
 
-## 5. Pre-checks (training-free, dev)
+#### Choosing the color of the hole
 
-- **Fill colour (Q14, Q29; `precheck_colour.py`).** Frozen encoder at `high`, R@10 against white: the photo's mean colour +2.1 [+0.7, +3.6], the rarest hotel colour (RGB 159, 0, 255) −0.7, black −0.8. Stage 2's `occl` stays within ±0.6 of white for every fill. Mean colour is the headline fill.
-- **Portable objects (Q19, Q30, Q31; `precheck_portable.py`).** Two runs with Grounding DINO + SAM. v1 found portables in only 27 of 1,000 photos, with visible misses; v2 flagged 96.5% of photos, mostly fixtures, and hiding them cost 3.4 to 7.9 R@10. Neither measures portables, so the clutter arm is parked.
+What color should the hole be before the photo is encoded? A test without any training settled this. Painting it with the photo's own **mean color** scores 2.1 points [+0.7, +3.6] above white on the frozen encoder at `high`. Black and a color that is rare in hotel photos score slightly below white. Mean color is therefore the main setting, and white and black were always scored alongside it, so that no method wins because of its fill color. The color was chosen on the same dev queries that are used for reporting, so dev-2 is the unbiased check.
 
-## 6. Results
+All holes here are painted onto the clean photo in memory. Experiment 2 used the dataset's own black files, whose compression alone moves scores by about 1 point. The scores of the two experiments are therefore not directly comparable: with nothing done, the frozen encoder scores 34.2 at `high` there and 36.1 here.
 
-### Phase 1 (check-in C, 2026-12-21; `eval_phase1.py`)
+### Results
 
-All 9 runs finished (exit 0). The gate passed (frozen + white at dev `high`, R@10 34.0, identical ranks to the colour pre-check), and every `best.pt` reproduced its logged selection score. Source: `data/stage3/logs/checkin_c_eval.log`.
+#### Every trained encoder beats doing nothing, whatever its training shapes
 
-R@10, hole filled with the photo's mean colour; trained rows are the mean over 3 seeds ± the spread over seeds:
-
-| Model | Held-out, VOC-B person holes (500) | Dev `low` | Dev `medium` | Dev `high` |
+| Model | Held-out, unseen person outlines | Dev `low` | Dev `medium` | Dev `high` |
 | --- | --- | --- | --- | --- |
-| frozen | 49.0 | 43.6 | 41.3 | 36.1 |
-| frozen + FLUX | — | 44.1 | 42.4 | 40.8 |
+| Frozen, hole query | 49.0 | 43.6 | 41.3 | 36.1 |
+| Frozen, FLUX-filled query | not run | 44.1 | 42.4 | 40.8 |
 | `occl-mixed` | 54.3 ± 0.6 | 46.0 ± 0.2 | 44.1 ± 0.3 | 42.2 ± 0.4 |
 | `occl-people` | 54.3 ± 0.3 | 46.2 ± 0.1 | 44.3 ± 0.1 | 42.0 ± 0.1 |
 | `occl-rect` | 54.3 ± 0.3 | 46.0 ± 0.2 | 43.7 ± 0.3 | 41.4 ± 0.2 |
-| clean photo, frozen | 54.4 | 44.3 | 43.9 | 44.5 |
-| clean photo, `occl-mixed` | 56.1 ± 0.6 | 46.3 ± 0.4 | 45.7 ± 0.4 | 46.2 ± 0.7 |
+| _Frozen, clean query_ | 54.4 | 44.3 | 43.9 | 44.5 |
+| _`occl-mixed`, clean query_ | 56.1 ± 0.6 | 46.3 ± 0.4 | 45.7 ± 0.4 | 46.2 ± 0.7 |
 
-- **Every run beats the frozen encoder on every set and fill** (each run's 95% paired-bootstrap interval excludes zero): +4.6 to +5.6 on held-out and +5.2 to +6.5 at dev `high` with mean fill, +7.3 to +8.6 at dev `high` with black fill.
-- **Against FLUX + the frozen encoder** (mean fill, per run): +1.8 to +2.2 at `low` (9 of 9 intervals exclude zero), +1.0 to +2.1 at `medium` (6 of 9), +0.5 to +1.8 at `high` (1 of 9).
-- **`mixed` ties `people`.** Both lead `rect` by 0.6 to 0.8 at dev `high` (the seed ranges do not overlap; 1.0 with white fill). At `medium` the gap is smaller and the seeds overlap.
-- **Timing** (A100, fp16): the encoder takes 12.9 ms per query at batch 1 and 0.5 ms at batch 100, against 6.5 to 6.8 s per query for FLUX.
+_R@10, holes painted in the photo's mean color._
 
-### Unseen holes that are not person-shaped (Q34, 2026-12-21; `eval_shapes.py`)
+- **All nine runs beat the frozen encoder on every set of queries and with every fill color.** The gain is 4.6 to 5.6 points on held-out hotels and 5.2 to 6.5 points at dev `high`.
+- **Varied shapes bring nothing over person silhouettes.** `occl-mixed` and `occl-people` are tied everywhere.
+- **Rectangles are slightly worse, and clearly so only with large holes.** `occl-rect` is 0.6 to 0.8 points behind at `high`, where the ranges of the three seeds do not overlap.
+- **The encoders hold their own against FLUX.** They are ahead at `low` (+1.8 to +2.2, significant in 9 of 9 runs) and `medium` (+1.0 to +2.1, 6 of 9), and about level at `high` (+0.5 to +1.8, 1 of 9). With white or black holes they are also level with FLUX at `high` (−0.7 to +1.0, none significant).
+- **They are far cheaper.** Encoding a query takes 12.9 ms on an A100, against 6.5 to 6.8 seconds for one FLUX fill.
 
-Every hole above is a person outline. Two more banks, on the same 500 held-out photos, never trained or selected on: 1,857 outlines of VOC's 19 non-person classes (from VOC val images), and free-form strokes from DeepFill v2's published generator (arXiv 1806.03589, Algorithm 1; area 15% to 45%). The gate reproduced `eval_phase1.py` exactly. Source: `data/stage3/logs/eval_shapes.log`.
+#### Holes that are not shaped like people
 
-R@10, mean fill, mean over 3 seeds ± spread:
+All the holes above are person outlines, so the same 500 held-out photos were scored again with two other sets of holes: outlines of everyday objects (1,857 shapes from 19 VOC classes), and free-form scribbles made with the published algorithm of DeepFill v2 ([arXiv 1806.03589](https://arxiv.org/abs/1806.03589)), with our own settings. No model trained on these exact shapes, although `occl-mixed` trained on similar kinds.
 
-| Holes | frozen | `occl-mixed` | `occl-people` | `occl-rect` |
+| Holes | Frozen | `occl-mixed` | `occl-people` | `occl-rect` |
 | --- | --- | --- | --- | --- |
-| VOC objects | 50.4 | 53.3 ± 0.1 | 53.6 ± 0.4 | 53.1 ± 0.3 |
-| Free-form strokes | 48.0 | 53.1 ± 0.3 | 52.9 ± 0.6 | 52.1 ± 0.4 |
+| Object outlines | 50.4 | 53.3 ± 0.1 | 53.6 ± 0.4 | 53.1 ± 0.3 |
+| Free-form scribbles | 48.0 | 53.1 ± 0.3 | 52.9 ± 0.6 | 52.1 ± 0.4 |
 
-- Every run beats the frozen encoder on both banks with every fill (all intervals exclude zero).
-- `mixed` ties `people` here too: of 18 paired comparisons (3 seeds × 3 fills × 2 banks), 1 interval excludes zero, and not consistently across seeds.
-- `rect` is lowest, most clearly on free-form strokes (3 of 9 paired comparisons against `mixed` exclude zero).
-- Object holes are clipped smaller (median 18% of the frame) than free-form ones (26%), so compare within a row.
+_R@10, mean color. Compare within a row: the object holes are smaller (median 18% of the photo) than the scribbles (26%)._
 
-### What the evidence shows, and what it doesn't
+The answer is the same. Every run beats the frozen encoder, and the encoder trained only on people copes with objects and scribbles as well as the one that trained on them. Rectangles are again slightly behind, most clearly on scribbles.
 
-- **Occlusion training transfers across hole shapes.** An encoder trained with person silhouettes copes with object-shaped and scribbled holes as well as one that trained on them. Varied training shapes buy nothing measurable; rectangles cost a little. Black et al. (IJCV 2021) reported the same on Hotels-50K with a ResNet-18: "the specific strategies used for augmentation were less relevant than including some robustness to occlusions at all for this domain". Ours is a re-test on a 2025 encoder with held-out shape banks.
-- **This is the Hotels-50K recipe, not a new method** (see "Run names at a glance"). What is measured here is that it holds on a 2025 encoder, query side only, and matches a 2024 diffusion inpainter at a fraction of the cost.
-- **The comparison with inpainting is not new either.** Black et al. (IJCV 2021) compared inpainting with occlusion-augmented training on Hotels-50K, the 2019 silhouette recipe included, and found inpainting ahead at both levels (top-10 at `high`: best inpainter .033, silhouette training .025, best augmentation .028, masked .015, clean .072). They conclude that "image inpainting should be the preferred approach". Here the two are about level. Their setting differs in the encoder (ResNet-18), the inpainters (2019-era), the gallery (re-encoded by each trained model, about a million images) and the test set, so we cannot say which difference changes the order. They never score a filled query on an occlusion-trained encoder and never combine the two, which is what the probes below do.
-- **Part of the gain is general.** The trained encoders also score higher on clean photos (dev `high`: 44.5 → 46.2), so the comparison that isolates occlusion is stage 2's `occl` against `occl-clean` (+5.2 at dev `high`).
-- **Not shown:** anything on the test set or dev-2; holes drawn with the real app; whether the brush and free-form generators resemble what investigators draw.
+#### What Part 1 says
 
-### Headroom, read from the saved ranks (dev `high`, R@10; analysis, not a result)
+**Occlusion training carries over to shapes it has not seen, and the shape used in training hardly matters.** Black et al. (IJCV 2021) reported the same on Hotels-50K with an older encoder: "the specific strategies used for augmentation were less relevant than including some robustness to occlusions at all for this domain". Our result confirms theirs on a 2025 encoder.
 
-- A perfect fill can add at most +4.0 on `occl-mixed` (hole 42.2, the same encoder on the clean photo 46.2).
-- On stage 2's `occl`, a FLUX-filled query scores 42.7 against 42.4 for the hole query: FLUX helps 42 queries and harms 39. A per-query oracle would reach 46.6; the same oracle over two trivial fills reaches about 43.5.
-- The right hotel is in the top 100 for 57.9% of queries, against 42.2% in the top 10.
+Not all of the gain is about holes. The trained encoders are also better on clean photos (44.5 → 46.2 at dev `high`). The comparison that isolates the holes is in Experiment 2, where the same training without holes came out 5.2 points behind.
 
-So phase 2 went on hold for four training-free probes (spec Q40); their results follow.
+## Part 2: Can a fill still add anything?
 
-### Training-free probes (Q40, 2026-12-21; `probe_*.py`)
+### Why we measured before training
 
-Four probes and one control on the phase-1 checkpoints: no training, dev and held-out only, every row fixed before it ran. Each script stops unless it reproduces check-in C's saved ranks for 100% of queries. The table is dev `high`, R@10, `occl-mixed` (mean of 3 seeds). The last column counts the seeds whose 95% paired interval against the hole query excludes zero.
+The encoder cuts a photo into 196 patches and passes them through 12 blocks. In each block, every patch can read all the others, which is called attention. After the last block, the outputs of all patches are averaged into the photo's vector. These outputs are called features, and hidden patches have them too.
 
-| Probe | Query | R@10 | vs hole query | Seeds |
-| --- | --- | --- | --- | --- |
-| | Hole query, mean fill | 42.2 | | |
-| | Clean query, same encoder | 46.2 | +4.0 | 3 of 3 |
-| 1. Oracle fill | The true clean-photo tokens put into the hidden positions after block 4 / 8 / 12 | 46.3 / 46.2 / 46.3 | +4.0 / +4.0 / +4.0 | 3 of 3 each |
-| | The same, with the hidden patches blocked from attention up to the insert | 46.0 / 45.1 / 45.6 | +3.8 / +2.9 / +3.3 | 3 of 3 each |
-| 2. Ignore the hole | Hidden patches left out of the final average | 41.8 | −0.5 | 0 of 3 |
-| | Hidden patches blocked from attention: visible-only average / normal average | 38.2 / 37.6 | −4.0 / −4.7 | 3 of 3 each |
-| 3. When does a fill help? | One FLUX fill | 42.8 | +0.6 | 0 of 3 |
-| | Mean of five FLUX fills' vectors | 44.0 | +1.7 | 2 of 3 |
-| | Hole vector + one FLUX fill's vector | 44.0 | +1.7 | 3 of 3 |
-| | Hole vector + mean of five FLUX fills | 44.6 | +2.4 | 3 of 3 |
-| | Best of five pre-set rules that pick or weight per query | 43.5 | +1.2 | 3 of 3 |
-| Control | Hole vector + cheap fills (black, white, random colour, noise) or a mirrored copy; five rows | 42.0 to 42.3 | −0.3 to +0.1 | 0 of 3 each |
-| 4. Re-ranking | Top 100 re-ranked on patch features, gallery patches from the frozen encoder (best of 12 rows, read off dev) | 43.9 | +1.6 | 2 of 3 |
-| | The same with the gallery re-encoded by the trained encoder, so no longer query-side (best of 12 rows) | 44.7 | +2.5 | 3 of 3 |
-| | Query expansion with the top 1, 3, 5 or 10 neighbours | 36.7 to 39.5 | −5.6 to −2.8 | 3 of 3 each |
+The original plan was to train a module that guesses the features the hidden patches should have had, on top of `occl-mixed`, in 12 further runs. Before starting, we looked at how much such a module could win. At dev `high`, the hole query scores 42.2 and the same encoder on the clean photo scores 46.2. **Even a perfect guess can therefore add only about 4 points.**
 
-In probes 1 and 2 a patch counts as hidden if any of its pixels differs between the hole query and the clean photo (the hole plus the resize bleed: 106.6 of 196 patches on average at `high`). "Hole vector + fill vector" is the normalised sum of the two query vectors, one search.
+So we first ran a set of tests that need no training. All of them use the three finished `occl-mixed` encoders on the dev split. The settings were fixed before each test ran, and each script first had to reproduce the scores of Part 1 exactly.
 
-- **The room is small, and where the fill enters does not matter at `high`.** A perfect fill is worth +4.0 at dev `high`, +1.6 at `medium` and +1.8 on held-out VOC-B. At `high` it is the same after block 4, 8 or 12 (Q35); on held-out it is +1.9 / +1.0 / +0.7 (500 queries, seed spread about 0.6). Blocking the hidden patches before the insert, as stage 2's feature inpainter does, loses up to about a point.
-- **The trained encoder already uses the hole positions.** Leaving them out of the average changes nothing measurable, and blocking them costs 4 to 5 points. On the frozen encoder leaving them out gains +3.1 [+1.5, +4.8]. So a fill-confidence weight can only protect against a bad guess here; any gain has to come from a guess that beats what the encoder already writes there.
-- **Nothing tested predicts when a fill helps.** Eight label-free signals of six kinds (agreement between fills, similarity of the hole and fill vectors, hole area, top-1 score and margin for each vector, top-10 overlap) score AUROC 0.47 to 0.52 for "the fill ranks the right hotel higher" (0.5 is chance). The score-based signals do predict whether a query succeeds at all (0.76 to 0.80), with or without the fill. Every picking rule ends below the plain sum.
-- **A FLUX fill adds something the encoder lacks, on top of the hole vector.** One fill alone is level with the hole query. Summed with the hole vector it gains +1.7 (the other four fills, one at a time: +1.4 to +2.0), and five fills gain +2.4, which is 2.4 of the 4.0 points available. Cheap fills summed the same way gain nothing, so this is not an averaging effect. Cost: 6.5 to 6.8 s per fill on an A100.
-- **Patch re-ranking is not an occlusion fix.** With frozen gallery patches its best row gains +1.8 on clean queries against +1.6 on hole queries, and visible-only and all-patch matching swap places between `high` and `medium`. It needs gallery patch features (about 7.4 GB for this gallery at 16-bit).
-- **Query expansion hurts.** The right hotel is at rank 1 for 28% of queries, so averaging in the top neighbours mostly pulls the query toward a wrong hotel.
-- **Not shown:** dev-2 or the test set; the five-fill rows at `low` and `medium` (five fills exist only for `high`); the app's own inpainter in place of FLUX. Rows marked "best of" are read off dev, so they are optimistic.
+### Results
 
-### Follow-up checks on the hole + fill sum (Q42, 2026-12-21; `probe_levels.py`, `probe_stack.py`)
+All tables show R@10 with holes in the photo's mean color, averaged over the three seeds. "Gain" is relative to the hole query, and "seeds" counts the runs whose 95% interval excludes zero.
 
-Two more training-free checks with the same gates. "Sum" is the normalised sum of the hole vector and one FLUX fill's vector. `occl-mixed`, mean of 3 seeds; "seeds" counts the seeds whose 95% paired interval excludes zero. **The prior-work search (Q42) is in: [`notes/literature/stage3-fill-fusion-prior-work.md`](../../notes/literature/stage3-fill-fusion-prior-work.md). It lists close precedents for adding the fill vector, for several fills and for combining them with patch re-ranking (MoDE, arXiv 2505.04306, for occluded faces; DAR, arXiv 2501.15379, for text queries), so these rows are re-tests in a new setting, not new.**
+#### A perfect guess would be worth 4 points
 
-Does the sum hold at smaller holes? (Only one FLUX fill exists at `low` and `medium`.)
+What if a module could guess the hidden patches perfectly? We can test that by cheating: run the encoder on the clean photo, copy the features of the hidden patches, and insert them into the run on the occluded photo.
 
-| Level | Hole query R@10 | One FLUX fill | Sum | Clean | Sum − hole, R@10 | Seeds | Sum − hole, R@1 | Seeds |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `low` | 46.0 | 45.8 | 45.9 | 46.3 | −0.1 | 0 of 3 | −0.1 | 0 of 3 |
-| `medium` | 44.1 | 43.9 | 44.7 | 45.7 | +0.6 | 1 of 3 | +1.6 | 3 of 3 |
-| `high` | 42.2 | 42.8 | 44.0 | 46.2 | +1.7 | 3 of 3 | +1.1 | 1 of 3 |
-| All three, photos resampled | | | | | +0.7 | 2 of 3 | +0.8 | 3 of 3 |
+| Dev `high` | R@10 | Gain | Seeds |
+| --- | --- | --- | --- |
+| Hole query | 42.2 | | |
+| True features inserted after block 4 / 8 / 12 | 46.3 / 46.2 / 46.3 | +4.0 / +4.0 / +4.0 | 3 of 3 each |
+| Clean query | 46.2 | +4.0 | 3 of 3 |
 
-Do the sum and patch re-ranking add up? One re-ranking row was named before the run: `head` space, gallery patches from the frozen encoder, visible patches of the hole image, global score plus patch score.
+At `high`, a perfect guess recovers everything the hole costs, whichever block it is inserted after. On held-out hotels, inserting it later recovers less (see [Full details](#full-details)). With smaller holes there is less to win: +1.6 at `medium`. Any real module would guess imperfectly and get less.
 
-| Query | Dev `high` R@10 | Dev `medium` R@10 |
+#### The trained encoder should not ignore the hole
+
+In Experiment 1, leaving the hidden patches out of the final average helped the frozen encoder. For the trained encoder it does not:
+
+| Dev `high` | R@10 | Gain | Seeds |
+| --- | --- | --- | --- |
+| Hidden patches left out of the final average | 41.8 | −0.5 | 0 of 3 |
+| Hidden patches also blocked from attention, left out of the average | 38.2 | −4.0 | 3 of 3 |
+| Hidden patches blocked from attention, normal average | 37.6 | −4.7 | 3 of 3 |
+
+The frozen encoder behaves differently: leaving the hidden patches out of its average gains 3.1 points [+1.5, +4.8], while the two versions that block them from attention score about the same as its plain hole query. After occlusion training, the hidden positions no longer hurt the average, and the visible patches have come to rely on them. Blocking them from attention now costs 4 to 5 points.
+
+#### No signal we tried tells us when a fill will help
+
+Replacing the hole query with a FLUX fill gives 42.8, only 0.6 points more (0 of 3 seeds). That average hides movement in both directions: the fill finds the right hotel for 40 queries that the hole query misses, and loses it for 34 others. If we could tell the two cases apart, we could use the fill only when it helps.
+
+We tested eight signals that are available without knowing the answer, such as how much several fills agree with each other, how large the hole is, and how confident the search looks. They were tested against the average of five fills, on a scale where 0.5 is a coin flip and 1 is perfect. None works:
+
+- For whether the fill ranks the right hotel higher, they score between 0.47 and 0.52.
+- For whether it moves the right hotel into or out of the top ten, they score between 0.39 and 0.60. Only about 75 queries per seed qualify, and no signal is reliable across the three seeds.
+
+Some of them do predict whether a query will succeed at all (0.76 to 0.80), but not whether filling it helps.
+
+#### Adding a fill works better than replacing the photo with it
+
+Choosing between the two vectors gains little, but using both works. We add the vector of the hole query to the vector of the filled query and search once with the sum:
+
+| Dev `high` | R@10 | Gain | Seeds |
+| --- | --- | --- | --- |
+| One FLUX fill, replacing the hole query | 42.8 | +0.6 | 0 of 3 |
+| Best of five per-query rules (a weighted sum with the five-fill average) | 43.5 | +1.2 | 3 of 3 |
+| Five FLUX fills averaged, replacing the hole query | 44.0 | +1.7 | 2 of 3 |
+| **Hole query + one FLUX fill** | **44.0** | **+1.7** | 3 of 3 |
+| **Hole query + five FLUX fills** | **44.6** | **+2.4** | 3 of 3 |
+| Hole query + a cheap fill (flat colors, noise or a mirrored copy) | 42.0 to 42.3 | −0.3 to +0.1 | 0 of 3 |
+
+The sum with five fills recovers 2.4 of the 4.0 points available. The cheap fills are a control: if simply averaging any two versions of the photo helped, they would gain too, and they do not. FLUX contributes something the encoder lacks.
+
+The advantage of adding over replacing is clear only when all levels are taken together. Compared directly with the fill alone at `high`, the sum is +1.2 with one fill (1 of 3 seeds) and +0.6 with five (0 of 3). Pooled over the three levels, with one fill, it is +0.6 (3 of 3).
+
+The sum is also the safer choice. With one fill it helps 30 queries and harms 13, against 40 and 34 when the fill replaces the photo. The cost is the FLUX fill itself, 6.5 to 6.8 seconds each.
+
+**The gain grows with the size of the hole:**
+
+| Level | Hole query | One FLUX fill | Sum | Clean query | Gain of the sum | Seeds |
+| --- | --- | --- | --- | --- | --- | --- |
+| `low` | 46.0 | 45.8 | 45.9 | 46.3 | −0.1 | 0 of 3 |
+| `medium` | 44.1 | 43.9 | 44.7 | 45.7 | +0.6 | 1 of 3 |
+| `high` | 42.2 | 42.8 | 44.0 | 46.2 | +1.7 | 3 of 3 |
+
+At `low` even the clean photo is only 0.3 points better, so there is nothing to recover. "Add, don't replace" is not a universal rule either. If only the very first result counts (R@1), the fill alone does as well as the sum at `medium` (+1.9 against +1.6).
+
+#### Comparing patches helps, but not because of the hole
+
+Another way to use more of the photo is **re-ranking**: take the 100 best results and compare them with the query again, patch by patch instead of by a single vector.
+
+| Query | Dev `high` | Dev `medium` |
 | --- | --- | --- |
 | Hole query | 42.2 | 44.1 |
 | Hole query + re-ranking | 43.8 | 45.1 |
-| Sum | 44.0 | 44.7 |
-| Sum + re-ranking | 44.7 | 46.1 |
+| Sum with one FLUX fill | 44.0 | 44.7 |
+| Sum with one FLUX fill + re-ranking | **44.7** | **46.1** |
 
-- **The sum's gain grows with the hole.** Nothing at `low`, where the clean photo itself is only +0.3 ahead; clear at R@10 only at `high`.
-- **"Add, don't replace" is not uniform.** At `medium` the fill alone matches the sum at R@1 (+1.9 against +1.6 over the hole query). Over the three levels the sum beats the fill alone by +0.6 at R@10 (3 of 3 seeds) and ties it at R@1.
-- **The sum does less harm than the fill alone.** At `high` it helps 30 queries and harms 13 at R@10; the fill alone helps 40 and harms 34.
-- **The sum and re-ranking overlap.** Together they beat the hole query by +2.5 at `high` and +2.0 at `medium` (3 of 3 seeds each), against +3.3 if the separate gains at `high` simply added. Re-ranking on top of the sum adds +0.8 at `high` (0 of 3) and +1.4 at `medium` (2 of 3); the sum on top of re-ranking adds +0.9 (1 of 3) and +1.0 (2 of 3).
+Re-ranking gains about as much on clean photos as on occluded ones (+1.8 against +1.6 in its best setting), so it improves search in general rather than repairing the hole. It also needs the patch features of every gallery photo, about 7.4 GB here. Combined with the sum it reaches +2.5 at `high` and +2.0 at `medium` (3 of 3 seeds each). At `high` the two overlap, since their separate gains would add up to +3.3. At `medium` they do not (+1.6 added up, +2.0 together).
 
-## 7. Reproduce
+A related trick, **query expansion**, averages the query with its top results and searches again. It hurts by 2.8 to 5.6 points. The first result is right for only 28% of queries, so the average mostly pulls in wrong hotels.
 
-Commands from the repo root. Data paths come from `data/paths.env` through `experiments/local_paths.py`; outputs go under `<DATA_ROOT>/stage3/`.
+#### What Part 2 says
+
+**The 12 planned training runs were parked.** This does not show that a trained guesser would fail. It shows that the most it could win is about 4 points, and that a simple sum with five FLUX fills already gets more than half of that.
+
+## How this compares with earlier work
+
+We searched the literature for each finding before reporting it. Almost all of them have precedents, so they are best read as re-tests in a new setting: hotel photos, a gallery that stays fixed, a 2025 encoder and a 2024 inpainter. The full search is in the [prior-work note](../../notes/literature/stage3-fill-fusion-prior-work.md).
+
+| Finding | Earlier work |
+| --- | --- |
+| Occlusion training makes the encoder robust | Stylianou et al. (AAAI 2019), the Hotels-50K paper |
+| The training shape hardly matters | Black et al. (IJCV 2021), on Hotels-50K |
+| Occlusion training compared with inpainting | Black et al. (IJCV 2021), who found **inpainting ahead** |
+| Adding the fill instead of replacing the photo | MoDE (arXiv 2505.04306) for occluded faces; DAR (arXiv 2501.15379) for text queries |
+| Several fills beat one | MoDE; Kachuee et al. (arXiv 1905.09340) |
+| No signal predicts when a fill helps | A similar negative result for generated images in text-to-image search (arXiv 2601.20391) |
+| Adding fills and re-ranking patches together | MoDE with DeepFace-EMD, for occluded faces |
+| The perfect-guess test | A known diagnostic called activation patching (arXiv 2510.09794, 2603.13652) |
+| Leaving the hidden patches out of the average | The region search of Stylianou, Souvenir and Pless (WACV 2019), see [Experiment 1](../stage1/README.md#using-the-mask-inside-the-encoder) |
+| The loss that pulls photos of the same hotel together | Xuan, Stylianou, Liu and Pless (ECCV 2020) |
+| Ignoring the hole helps a frozen encoder but not a trained one | Jain et al. (ICLR 2022) for the first half; Messou (MS thesis, 2020) for the second, on Hotels-50K |
+| Query expansion hurts when the first results are often wrong | Chum et al. (ICCV 2007) |
+| Patch re-ranking of the top 100 | DeepFace-EMD (arXiv 2112.04016), which found it helps occluded faces more than clean ones, unlike here |
+
+The third row is the one place where the outcome differs on the same dataset. At `high`, Black et al. report a top-10 accuracy of .033 for the best inpainter against .028 for the best occlusion training, with .072 for clean photos. Here the two are about level. Their encoder (ResNet-18), inpainters (from around 2019), gallery (about a million photos, encoded again for each model) and test set all differ from ours, so we cannot say which change is responsible.
+
+## What the results do not show
+
+- **There is no final confirmation yet.** Everything was measured on held-out hotels or the dev split. Dev-2 and the test queries have not been scored.
+- **No hole was drawn on the real website.** Whether the generated brush strokes and scribbles resemble what investigators draw is unknown.
+- **TraffickCam's own inpainter was not tried.** All filled queries use FLUX.
+- **The five-fill result exists only at `high`,** because five fills per query were made only for that level.
+- **Rows marked "best" are optimistic,** because the best setting was read off the same dev queries.
+- **The held-out photos are reused.** The outlines used for reporting are new, but the 500 photos are the same ones that picked the checkpoints. The dev split has no such overlap.
+- **Hiding guest belongings remains an open question.** We also wanted to know whether portable items such as luggage mislead the search. Two attempts to detect them automatically failed: one found items in only 27 of 1,000 photos and visibly missed others, and the other mostly flagged fixtures such as headboards. The idea is set aside until some photos are labeled by hand.
+
+## Where the experiment stands
+
+Three steps are agreed and not finished:
+
+1. **Test the sum with cheap inpainters.** Telea (a classical method) and LaMa (a small neural network) need no diffusion model. If one of them gives the same gain, the method becomes practical. The scripts exist, and no result is reported yet.
+2. **Score dev-2 once.** The FLUX fills for its 838 queries are prepared first, and the list of rows is fixed before anything is scored.
+3. **Write up Experiment 3** as an update of Black et al. (IJCV 2021), with no further training.
+
+## Reproducing the experiment
+
+The plan and every decision are in [`notes/specs/stage3.md`](../../notes/specs/stage3.md), where decisions are numbered Q1, Q2 and so on; the design record is [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). The raw run records are in `data/stage3/STATUS.md` and `data/stage3/logs/`, which are not in git.
+
+### Environment and data
+
+Use the environment and data of [Experiment 2](../stage2/README.md#environment-and-data). Paths come from `data/paths.env` through [`local_paths.py`](../local_paths.py), and outputs go to `data/stage3/`.
+
+The commands use the project's own names for a few things. "Check-in A" was a review of the training holes before any training, "check-in C" is the scoring of Part 1, and Q34, Q40 and Q42 are the decisions behind the later tests.
+
+### Commands
 
 ```bash
 # 1. shape banks (CPU): COCO objects, VOC-A / VOC-B split, then the check-in A stats
@@ -309,20 +336,45 @@ python experiments/stage3/probe_levels.py    # Q42: the hole + fill sum at low /
 python experiments/stage3/probe_stack.py     # Q42: the sum together with patch re-ranking (after probe_rerank and probe_blend)
 ```
 
-## 8. Files
+## Files
 
-| File | What it does |
-| --- | --- |
-| [`shapes.py`](shapes.py) | Hole shapes (COCO blobs, brush, rectangles, silhouettes), `ShapeSampler`, `fill`, the VOC-A / VOC-B split, sampler stats |
-| [`train.py`](train.py) | Phase-1 trainer |
-| [`phase1_common.py`](phase1_common.py) | Shared pieces: imports from stage 2, held-out queries with VOC holes, in-memory paint, encoder loading |
-| [`eval_phase1.py`](eval_phase1.py) | Check-in C scoring on held-out VOC-B and dev |
-| [`shapes_q34.py`](shapes_q34.py), [`eval_shapes.py`](eval_shapes.py) | Q34: non-person VOC object outlines and DeepFill v2 free-form strokes, and their scoring on the held-out photos |
-| [`probe_fill.py`](probe_fill.py) | Q40 probes 1 and 2: oracle fill at each block, and ignoring the hole |
-| [`probe_select.py`](probe_select.py), [`probe_blend.py`](probe_blend.py) | Q40 probe 3 and its control: when a FLUX fill helps, and summing hole and fill vectors |
-| [`probe_rerank.py`](probe_rerank.py) | Q40 probe 4: patch-level re-ranking of the top 100, and query expansion |
-| [`probe_levels.py`](probe_levels.py), [`probe_stack.py`](probe_stack.py) | Q42 follow-ups: the hole + fill sum at every level, and the sum together with patch re-ranking |
-| [`build_dev2_split.py`](build_dev2_split.py) | The dev-2 split |
-| [`checkin_grid.py`](checkin_grid.py) | Check-in A grids (local only) |
-| [`precheck_colour.py`](precheck_colour.py), [`precheck_portable.py`](precheck_portable.py) | Training-free pre-checks |
-| [`manifests/dev2_ids.csv`](manifests/dev2_ids.csv) | Dev-2 ids only (the repo is public) |
+| File | Used for | What it does |
+| --- | --- | --- |
+| [`shapes.py`](shapes.py) | Part 1 | All the hole shapes and fills, the VOC-A / VOC-B split, and statistics about the holes |
+| [`train.py`](train.py) | Part 1 | Trains one encoder: `--mix` picks the shapes, `--seed` the random seed |
+| [`phase1_common.py`](phase1_common.py) | Part 1 | Shared code: held-out queries, painting holes, loading encoders |
+| [`eval_phase1.py`](eval_phase1.py) | Part 1 | Scores all nine runs on the held-out hotels and the dev split |
+| [`shapes_q34.py`](shapes_q34.py), [`eval_shapes.py`](eval_shapes.py) | Part 1 | Makes and scores the object outlines and free-form scribbles |
+| [`precheck_colour.py`](precheck_colour.py) | Part 1 | The test that picked the hole color |
+| [`precheck_portable.py`](precheck_portable.py) | Set aside | The two attempts to detect guest belongings |
+| [`checkin_grid.py`](checkin_grid.py) | Part 1 | Draws example holes on training photos. They contain dataset photos: never commit or share them |
+| [`probe_fill.py`](probe_fill.py) | Part 2 | The perfect guess, and ignoring the hole |
+| [`probe_select.py`](probe_select.py) | Part 2 | Signals and rules for when a fill helps |
+| [`probe_blend.py`](probe_blend.py) | Part 2 | Adding fills to the hole query, with the cheap-fill control |
+| [`probe_levels.py`](probe_levels.py) | Part 2 | The sum at `low`, `medium` and `high` |
+| [`probe_rerank.py`](probe_rerank.py) | Part 2 | Patch re-ranking and query expansion |
+| [`probe_stack.py`](probe_stack.py) | Part 2 | The sum and re-ranking together |
+| `make_cheap_fills.py`, `probe_inpainters.py` (not committed yet) | Next step | Fill the dev queries with Telea and LaMa, and test them in the sum. Not reported yet |
+| [`build_dev2_split.py`](build_dev2_split.py) | Final check | Builds the dev-2 split and its queries |
+| `run_flux_fill_dev2.py` (not committed yet) | Final check | Makes the FLUX fills for dev-2; it scores nothing |
+| [`manifests/dev2_ids.csv`](manifests/dev2_ids.csv) | Final check | The dev-2 split as ids, with no paths |
+
+## Full details
+
+These are the remaining details and numbers, kept here because the raw records are not public.
+
+**Training settings.** AdamW, learning rate 1e-5 for the encoder and 1e-4 for its final layer, 500-step warm-up, then a cosine schedule to zero, with gradients clipped at 1.0. 40,000 steps come to about 26 passes over the photos. A run takes about 3.6 hours on an A100 or 9.6 hours on an A4000.
+
+**Holes as drawn.** Over 10,000 samples, the sources of `occl-mixed` came out at 40% silhouettes, 30% objects and 29% brush strokes. The hidden area was 0.8% / 4.6% / 25% of the photo at the 10th, 50th and 90th percentiles. Brush strokes are at least 3% of the image side wide (median 21 pixels of 224).
+
+**Overfitting.** The training loss keeps falling (the first loss goes from 0.088 at 5,000 steps to 0.069 at 40,000), while the held-out score rises quickly and then stays flat (about 53 R@10 from 5,000 steps on, 54.2 at the end, for `occl-mixed` seed 0). The later steps buy little, but do no harm.
+
+**What counts as hidden in Part 2.** A patch counts as hidden if any of its pixels differs between the hole query and the clean photo. At `high` that is 106.6 of 196 patches on average.
+
+**The perfect guess with the hole blocked first.** If the hidden patches are also kept out of attention until the true features are inserted, as the inpainter in Experiment 2 does, the scores after block 4 / 8 / 12 drop to 46.0 / 45.1 / 45.6. On held-out hotels (VOC-B), where the clean query is 1.8 points ahead, the perfect guess gains 1.9 / 1.0 / 0.7.
+
+**Re-ranking settings.** The rows in the table use one setting that was named before the run: the encoder's output space, gallery patches from the frozen encoder, only the visible patches of the hole image, and the global score plus the patch score. The best of the 12 settings tried scores 43.9 at `high`. If the gallery is encoded again with the trained encoder, which this project avoids, the best is 44.7.
+
+**The sum over all three levels.** R@10 +0.7 (2 of 3 seeds) and R@1 +0.8 (3 of 3) over the hole query. Against the fill alone, the sum is +0.6 at R@10 (3 of 3) and tied at R@1. The other four FLUX fills, added one at a time at `high`, gain +1.4 to +2.0.
+
+**The sum and re-ranking, one on top of the other.** Re-ranking adds +0.8 at `high` (0 of 3) and +1.4 at `medium` (2 of 3) to the sum. The sum adds +0.9 (1 of 3) and +1.0 (2 of 3) to re-ranking.

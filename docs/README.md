@@ -54,6 +54,13 @@ What the baselines show:
 
 - Black, Keshavarz, Souvenir. *Evaluation of Image Inpainting for Classification and Retrieval.* WACV 2020.
 - Stylianou et al. *Hotels-50K: A Global Hotel Recognition Dataset.* AAAI 2019.
+- Stylianou, Souvenir, Pless. *Visualizing Deep Similarity Networks.* WACV 2019. Its region search gives the same ranking as mask-aware pooling.
+- Black, Stylianou, Pless, Souvenir. *Visualizing Paired Image Similarity in Transformer Networks.* WACV 2022.
+- Stylianou, Souvenir, Pless. *TraffickCam: Explainable Image Matching For Sex Trafficking Investigations.* 2019.
+- Xuan, Stylianou, Liu, Pless. *Hard Negative Examples are Hard, but Useful.* ECCV 2020. The retrieval loss used in training.
+- Xuan, Stylianou, Pless. *Improved Embeddings with Easy Positive Triplet Mining.* WACV 2020.
+- Liu, Xuan, Zhang, Stylianou, Pless. *Visualizing How Embeddings Generalize.* ICML 2019 workshop.
+- Bhavanasi, Stylianou. *Hotel Recognition Using Object Ensembles.* AIPR 2023.
 - Telea. *An Image Inpainting Technique Based on the Fast Marching Method.* 2004.
 - Suvorov et al. *Resolution-robust Large Mask Inpainting with Fourier Convolutions* (LaMa). WACV 2022.
 - Li et al. *MAT: Mask-Aware Transformer for Large Hole Image Inpainting.* CVPR 2022.

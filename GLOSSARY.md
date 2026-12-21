@@ -29,7 +29,7 @@ An occluded query with the hidden region set to black; the floor baseline.
 _Avoid_: black fill, masked photo, masked_black
 
 **White-mask query**:
-An occluded query with the hidden region set to white, as the TraffickCam app shows it.
+An occluded query with the hidden region set to white, as TraffickCam's search website shows it.
 _Avoid_: white fill, masked_white
 
 **Filled query**:
