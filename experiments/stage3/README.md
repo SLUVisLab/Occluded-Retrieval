@@ -1,10 +1,10 @@
 # Stage 3: unseen occlusion shapes, then a confidence-weighted feature fill
 
-Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is training (9 runs, 2026-12-20). Nothing in stage 3 has touched dev or test yet; the pre-checks below are training-free.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
+Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is done and scored on held-out hotels and dev (check-in C, 2026-12-21; section 6). Phase 2 is on hold while four training-free probes measure how much a fill, a confidence signal and re-ranking could gain. The test set and dev-2 are untouched.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
 
 ## Run names at a glance
 
-Phase-1 runs are named `occl-<mix>-s<seed>`. `occl` means occlusion-trained, as in stage 2; the mix is where the training holes come from; the seed (0, 1, 2) fixes every random choice, so each mix is trained three times.
+Phase-1 runs are named `occl-<mix>-s<seed>`. `occl` means occlusion-trained, as in stage 2. Occlusion training is the recipe of the Hotels-50K paper (AAAI 2019, arXiv 1901.11397), which trained its network on photos with person-silhouette occlusions and released the training silhouettes we use. We re-test that 2019 recipe on a 2025 encoder (the hotel-trained DINOv3; DINOv3 was released in August 2025), on the query side only, and against 2024 diffusion inpainting (FLUX.1 Fill), none of which existed in 2019. The mix is where the training holes come from; the seed (0, 1, 2) fixes every random choice, so each mix is trained three times.
 
 | Name | Training holes, in plain words | Knows where the hole is? |
 | --- | --- | --- |
@@ -153,7 +153,57 @@ flowchart TD
 
 ## 6. Results
 
-Pending: phase 1 finishes about 2026-12-21 06:00, then check-in C.
+### Phase 1 (check-in C, 2026-12-21; `eval_phase1.py`)
+
+All 9 runs finished (exit 0). The gate passed (frozen + white at dev `high`, R@10 34.0, identical ranks to the colour pre-check), and every `best.pt` reproduced its logged selection score. Source: `data/stage3/logs/checkin_c_eval.log`.
+
+R@10, hole filled with the photo's mean colour; trained rows are the mean over 3 seeds ± the spread over seeds:
+
+| Model | Held-out, VOC-B person holes (500) | Dev `low` | Dev `medium` | Dev `high` |
+| --- | --- | --- | --- | --- |
+| frozen | 49.0 | 43.6 | 41.3 | 36.1 |
+| frozen + FLUX | — | 44.1 | 42.4 | 40.8 |
+| `occl-mixed` | 54.3 ± 0.6 | 46.0 ± 0.2 | 44.1 ± 0.3 | 42.2 ± 0.4 |
+| `occl-people` | 54.3 ± 0.3 | 46.2 ± 0.1 | 44.3 ± 0.1 | 42.0 ± 0.1 |
+| `occl-rect` | 54.3 ± 0.3 | 46.0 ± 0.2 | 43.7 ± 0.3 | 41.4 ± 0.2 |
+| clean photo, frozen | 54.4 | 44.3 | 43.9 | 44.5 |
+| clean photo, `occl-mixed` | 56.1 ± 0.6 | 46.3 ± 0.4 | 45.7 ± 0.4 | 46.2 ± 0.7 |
+
+- **Every run beats the frozen encoder on every set and fill** (each run's 95% paired-bootstrap interval excludes zero): +4.6 to +5.6 on held-out and +5.2 to +6.5 at dev `high` with mean fill, +7.3 to +8.6 at dev `high` with black fill.
+- **Against FLUX + the frozen encoder** (mean fill, per run): +1.8 to +2.2 at `low` (9 of 9 intervals exclude zero), +1.0 to +2.1 at `medium` (6 of 9), +0.5 to +1.8 at `high` (1 of 9).
+- **`mixed` ties `people`.** Both lead `rect` by 0.6 to 0.8 at dev `high` (the seed ranges do not overlap; 1.0 with white fill). At `medium` the gap is smaller and the seeds overlap.
+- **Timing** (A100, fp16): the encoder takes 12.9 ms per query at batch 1 and 0.5 ms at batch 100, against 6.5 to 6.8 s per query for FLUX.
+
+### Unseen holes that are not person-shaped (Q34, 2026-12-21; `eval_shapes.py`)
+
+Every hole above is a person outline. Two more banks, on the same 500 held-out photos, never trained or selected on: 1,857 outlines of VOC's 19 non-person classes (from VOC val images), and free-form strokes from DeepFill v2's published generator (arXiv 1806.03589, Algorithm 1; area 15% to 45%). The gate reproduced `eval_phase1.py` exactly. Source: `data/stage3/logs/eval_shapes.log`.
+
+R@10, mean fill, mean over 3 seeds ± spread:
+
+| Holes | frozen | `occl-mixed` | `occl-people` | `occl-rect` |
+| --- | --- | --- | --- | --- |
+| VOC objects | 50.4 | 53.3 ± 0.1 | 53.6 ± 0.4 | 53.1 ± 0.3 |
+| Free-form strokes | 48.0 | 53.1 ± 0.3 | 52.9 ± 0.6 | 52.1 ± 0.4 |
+
+- Every run beats the frozen encoder on both banks with every fill (all intervals exclude zero).
+- `mixed` ties `people` here too: of 18 paired comparisons (3 seeds × 3 fills × 2 banks), 1 interval excludes zero, and not consistently across seeds.
+- `rect` is lowest, most clearly on free-form strokes (3 of 9 paired comparisons against `mixed` exclude zero).
+- Object holes are clipped smaller (median 18% of the frame) than free-form ones (26%), so compare within a row.
+
+### What the evidence shows, and what it doesn't
+
+- **Occlusion training transfers across hole shapes.** An encoder trained with person silhouettes copes with object-shaped and scribbled holes as well as one that trained on them. Varied training shapes buy nothing measurable; rectangles cost a little.
+- **This is the Hotels-50K recipe, not a new method** (see "Run names at a glance"). What is measured here is that it holds on a 2025 encoder, query side only, and matches a 2024 diffusion inpainter at a fraction of the cost.
+- **Part of the gain is general.** The trained encoders also score higher on clean photos (dev `high`: 44.5 → 46.2), so the comparison that isolates occlusion is stage 2's `occl` against `occl-clean` (+5.2 at dev `high`).
+- **Not shown:** anything on the test set or dev-2; holes drawn with the real app; whether the brush and free-form generators resemble what investigators draw.
+
+### Headroom, read from the saved ranks (dev `high`, R@10; analysis, not a result)
+
+- A perfect fill can add at most +4.0 on `occl-mixed` (hole 42.2, the same encoder on the clean photo 46.2).
+- On stage 2's `occl`, a FLUX-filled query scores 42.7 against 42.4 for the hole query: FLUX helps 42 queries and harms 39. A per-query oracle would reach 46.6; the same oracle over two trivial fills reaches about 43.5.
+- The right hotel is in the top 100 for 57.9% of queries, against 42.2% in the top 10.
+
+So phase 2 is on hold while four training-free probes run (spec Q40): an oracle fill, ignoring the hole, predicting when a fill helps, and mask-aware re-ranking.
 
 ## 7. Reproduce
 
@@ -183,6 +233,11 @@ python experiments/stage3/train.py --mix mixed --seed 0 --workers 20
 
 # 6. check-in C: frozen + every run with a best.pt; stops if the gate (dev high, white, R@10 34.0) fails
 python experiments/stage3/eval_phase1.py
+
+# 7. unseen non-person holes (Q34): the VOC object bank, masks-only sheets (local), then scoring
+python experiments/stage3/shapes_q34.py bank_a
+python experiments/stage3/shapes_q34.py sheets
+python experiments/stage3/eval_shapes.py
 ```
 
 ## 8. Files
@@ -193,6 +248,7 @@ python experiments/stage3/eval_phase1.py
 | [`train.py`](train.py) | Phase-1 trainer |
 | [`phase1_common.py`](phase1_common.py) | Shared pieces: imports from stage 2, held-out queries with VOC holes, in-memory paint, encoder loading |
 | [`eval_phase1.py`](eval_phase1.py) | Check-in C scoring on held-out VOC-B and dev |
+| [`shapes_q34.py`](shapes_q34.py), [`eval_shapes.py`](eval_shapes.py) | Q34: non-person VOC object outlines and DeepFill v2 free-form strokes, and their scoring on the held-out photos |
 | [`build_dev2_split.py`](build_dev2_split.py) | The dev-2 split |
 | [`checkin_grid.py`](checkin_grid.py) | Check-in A grids (local only) |
 | [`precheck_colour.py`](precheck_colour.py), [`precheck_portable.py`](precheck_portable.py) | Training-free pre-checks |

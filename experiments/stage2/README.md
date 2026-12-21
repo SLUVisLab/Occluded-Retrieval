@@ -9,7 +9,7 @@ Stage-2 runs have names instead of numbers. Each one trains the query side for 5
 - `fi` means feature-space inpainting (our method).
 - `k` is the encoder block where the guess goes in.
 - `ft` means the encoder was fine-tuned too.
-- `occl` means occlusion-trained.
+- `occl` means occlusion-trained. Occlusion training is the recipe of the Hotels-50K paper (AAAI 2019, arXiv 1901.11397), which trained its network on photos with person-silhouette occlusions and released the training silhouettes we use. We re-test that 2019 recipe on a 2025 encoder (the hotel-trained DINOv3; DINOv3 was released in August 2025), on the query side only, and against 2024 diffusion inpainting (FLUX.1 Fill), none of which existed in 2019.
 
 | Name | What was trained, in plain words | Knows where the hole is? | R@10 (held-out) |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ So far (section 5): on the training shapes, `fi-k4`, `fi-k8` and `fi-k12` tie FL
 - **Methods:**
   - `fi-k4`, `fi-k8`, `fi-k12`: feature-space inpainting, frozen encoder. Blocks 1..k run on the visible patches only; a 4-block predictor (7.69M trainable parameters) turns the block-k features plus a learned mask token at each hidden position into predicted block-k features; blocks k+1..12 run on visible plus predicted patches. k = 12 predicts the final features directly.
   - `masktoken`: hidden patch embeddings replaced by one learned token, LoRA rank 128 on every block's qkv and proj (7.08M trainable). Gets the occlusion mask.
-  - `occl`: the occlusion-trained encoder, a full copy of the encoder fine-tuned on occluded photos (86.03M trainable), **never given the occlusion mask**.
+  - `occl`: the occlusion-trained encoder, a full copy of the encoder fine-tuned on occluded photos (86.03M trainable), **never given the occlusion mask**. This is the Hotels-50K paper's occlusion training (2019, arXiv 1901.11397) applied to the hotel DINOv3, which is why it is a baseline here and not a contribution.
   - `occl-clean`: the same recipe as `occl` with nothing pasted and nothing hidden (the control; `--clean_train`).
   - `fi-ft-k8`: the k = 8 inpainter plus the whole encoder fine-tuned (93.72M trainable).
 - **Loss (all methods):** distillation of the query vector to the frozen encoder's clean vector (1 − cosine) + the baselines author's selectively contrastive retrieval loss against frozen clean vectors (asymmetric) + for the inpainters, a per-token layer-normalised MSE between predicted and frozen block-k features of the hidden patches. All three weights are 1.0 in every run (`args.json`), although the spec says the weights are chosen on held-out hotels; no weight search is recorded.

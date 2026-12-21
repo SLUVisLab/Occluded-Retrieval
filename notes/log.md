@@ -2,6 +2,14 @@
 
 Newest first. Source is the `#tcam-inpainting` Slack channel unless noted.
 
+## 2026-12-21
+
+- **Phase 1 finished** (9 runs, exit 0) and was scored (check-in C, `eval_phase1.py`). R@10, mean fill, mean over 3 seeds: held-out VOC-B `occl-mixed` 54.3, `occl-people` 54.3, `occl-rect` 54.3 (frozen 49.0); dev `high` 42.2 / 42.0 / 41.4 (frozen 36.1, FLUX + frozen 40.8). Details: [`experiments/stage3/README.md`](../experiments/stage3/README.md), section 6.
+- **Q33, Q34 (jmacd867):** phase 2 stays on `occl-mixed`; first a test with holes that are not person-shaped. Result: on VOC object outlines and DeepFill v2 free-form strokes every run still beats the frozen encoder, `mixed` ties `people`, `rect` is lowest. Shape variety in training buys nothing measurable.
+- **jmacd867 posted a results summary** in the channel. **abby621 replied** that training on person-shaped occlusions is what the Hotels-50K paper did in 2019. Recorded: `occl` is that recipe (arXiv 1901.11397), a baseline; what is new here is the re-test on a 2025 encoder, query side only, against 2024 diffusion inpainting. Credit added to the READMEs and the spec.
+- **Q36 (jmacd867):** fill confidence is learned from the final losses plus a direct target (how close each guess is to the true features).
+- **Q40 (jmacd867):** phase 2 on hold; four training-free probes first (oracle fill, ignoring the hole, predicting when a fill helps, mask-aware re-ranking). Headroom from the saved ranks at dev `high`: a perfect fill adds at most +4.0 R@10; FLUX on the occlusion-trained encoder helps 42 queries and harms 39; the right hotel is in the top 100 for 57.9% of queries against 42.2% in the top 10. See [`specs/stage3.md`](specs/stage3.md).
+
 ## 2026-12-20
 
 - **Stage 2 merged** into `main` (PR #4), with the dev comparison against FLUX. Stage 3 continues on branch `stage3-design`.

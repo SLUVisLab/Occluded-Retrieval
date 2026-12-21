@@ -25,7 +25,7 @@ What each stage added. The stage results are R@10 at the `high` occlusion level 
 
 - **Stage 0:** the SteerViT tools were checked on public data, and the paper's Fig. 6 was reproduced.
 - **Stage 1:** training-free mask methods tie FLUX on plain encoders but lose to it on the hotel-trained encoder (s1-03: FLUX 40.9 vs mask-aware pooling 38.3 R@10 at `high`).
-- **Stage 2, on dev:** the occlusion-trained encoder matches FLUX at `high` (+1.6 [−0.2, +3.4] R@10) and beats it at `medium` (+2.3 [+0.9, +3.7]), with no pixel inpainting. Feature-space inpainting does not: frozen, it is 3.4 to 3.7 below FLUX at `high` (−3.7 for `fi-k12`); fine-tuned, it is level with FLUX (−1.4 [−3.2, +0.4]) but below the occlusion-trained encoder. On unseen PASCAL VOC person shapes (held-out hotels), every trained model's gain over the frozen encoder falls, by 1.0 to 3.2 R@10 points (about half for most).
+- **Stage 2, on dev:** the occlusion-trained encoder (the Hotels-50K paper's 2019 occlusion training, arXiv 1901.11397, re-run on the hotel DINOv3, query side only) matches FLUX at `high` (+1.6 [−0.2, +3.4] R@10) and beats it at `medium` (+2.3 [+0.9, +3.7]), with no pixel inpainting. Feature-space inpainting does not: frozen, it is 3.4 to 3.7 below FLUX at `high` (−3.7 for `fi-k12`); fine-tuned, it is level with FLUX (−1.4 [−3.2, +0.4]) but below the occlusion-trained encoder. On unseen PASCAL VOC person shapes (held-out hotels), every trained model's gain over the frozen encoder falls, by 1.0 to 3.2 R@10 points (about half for most).
 
 Full tables for all encoders, occlusion levels and datasets (Hotels-50K, Stanford Online Products, Google Landmarks v2, COCO) are in [`notes/results/`](notes/results/).
 
