@@ -1,0 +1,199 @@
+# Stage 3: unseen occlusion shapes, then a confidence-weighted feature fill
+
+Stage 2's best query encoder (`occl`, the whole hotel encoder fine-tuned on photos with person silhouettes pasted on) lost about half its gain on person outlines it had never seen. Stage 3 first asks whether training on more varied shapes fixes that (phase 1), then builds a feature fill with **fill confidence** on top of the best encoder (phase 2). **Status: phase 1 is training (9 runs, 2026-12-20). Nothing in stage 3 has touched dev or test yet; the pre-checks below are training-free.** Spec and every decision: [`notes/specs/stage3.md`](../../notes/specs/stage3.md). Design record: [ADR 0004](../../docs/adr/0004-stage-3-shape-robustness-and-retrieval-augmented-fill.md). Run records are in the gitignored `data/stage3/STATUS.md` and `data/stage3/logs/`.
+
+## Run names at a glance
+
+Phase-1 runs are named `occl-<mix>-s<seed>`. `occl` means occlusion-trained, as in stage 2; the mix is where the training holes come from; the seed (0, 1, 2) fixes every random choice, so each mix is trained three times.
+
+| Name | Training holes, in plain words | Knows where the hole is? |
+| --- | --- | --- |
+| `occl-mixed-s0..2` | 40% person silhouettes, 30% COCO object outlines blurred into blobs, 30% thick brush strokes | No |
+| `occl-people-s0..2` | Person silhouettes only, as in stage 2 | No |
+| `occl-rect-s0..2` (weak baseline) | Rectangles only (random erasing) | No |
+| `smoke-mixed`, `smoke-rect` | 100- and 30-step smoke tests of the trainer, not results | No |
+
+Phase 2 (not started) will train `fill`, `fill-conf`, `fill-conf-ret` and `dfpc-layer` on a frozen `occl-mixed`.
+
+## 1. Question
+
+Real investigators hide whatever is in the photo, with the app's Select tool (click an object) or Brush tool (paint over it), and no two holes are the same. An encoder that only learned the 6,485 training silhouettes' shapes would look good on held-out photos with those shapes and fail on real ones. Stage 2's unseen-shape test showed exactly that pattern: every trained method's gain roughly halved on PASCAL VOC person outlines.
+
+Phase 1 asks: **does training on varied shapes (silhouettes + objects + brush) keep the gain on shapes no model has seen, compared with silhouettes only and with rectangles?** Phase 2 asks whether a clean-photo-supervised feature fill, weighted by how confident it is, adds to the best phase-1 encoder.
+
+## 2. How the code works
+
+In plain words: there are two copies of the baselines author's hotel-trained DINOv3. The **teacher** is frozen and only ever sees clean photos; its vectors are also the gallery's vectors. The **student** is trained: it sees the same photo with a hole painted on, is never told where the hole is, and learns to produce the vector the teacher gives the clean photo, while still telling hotels apart.
+
+### The whole experiment
+
+```mermaid
+flowchart TD
+    subgraph P1["Phase 1: train.py, 9 runs = 3 mixes x 3 seeds"]
+        MIX["--mix: mixed / people / rect"] --> TR["train.py main<br/>40,000 steps"]
+        SEED["--seed 0, 1, 2"] --> TR
+        TR -->|"every 1,000 steps"| VAL["validate<br/>500 held-out photos<br/>fixed VOC-A hole, mean fill"]
+        VAL -->|"best R@1 + R@10 so far?"| BEST["best.pt"]
+        VAL --> LAST["last.pt + log.jsonl"]
+    end
+
+    BEST --> GATE
+    subgraph CC["Check-in C: eval_phase1.py, reports only, tunes nothing"]
+        GATE{"Gate: frozen + white,<br/>dev high R@10 = 34.0?"} -->|no| STOP["stop"]
+        GATE -->|yes| EV["score each best.pt"]
+        EV --> HO["(a) held-out 500<br/>VOC-B holes, never selected on<br/>fills: mean / white / black / clean"]
+        EV --> DEV["(b) dev 1,000<br/>official holes, low / medium / high<br/>same fills + FLUX row"]
+        HO --> REP["vs frozen, vs FLUX, fill harm/help,<br/>mean and spread over seeds, timing"]
+        DEV --> REP
+    end
+
+    REP --> NEXT["Phase 2 after jmacd867's go-ahead:<br/>fill / fill-conf / fill-conf-ret / dfpc-layer<br/>on frozen occl-mixed"]
+```
+
+### How one training example is made
+
+`ShapePairs.__getitem__` in [`train.py`](train.py), with `ShapeSampler` and `fill` in [`shapes.py`](shapes.py).
+
+```mermaid
+flowchart TD
+    H["Hotel i"] --> RNG["Random generator seeded by<br/>(seed, epoch, i)<br/>same draws whatever the worker count"]
+    RNG --> PICK["Pick 2 photos of hotel i,<br/>from different visits if possible"]
+    PICK --> AUG["load + augment<br/>stage 2's crop / flip / colour, 224 px"]
+    AUG --> CLEAN["clean photo"]
+    AUG --> SS["ShapeSampler<br/>how many holes?"]
+    SS -->|"10%"| N0["no hole"]
+    SS -->|"80%"| N1["one hole"]
+    SS -->|"10%"| N2["two holes, merged"]
+    N1 --> SRC
+    N2 --> SRC
+    SRC{"source by --mix<br/>mixed = 40 / 30 / 30"} -->|"people"| PPL["Hotels-50K training silhouette"]
+    SRC -->|"coco"| COCO["COCO object outline,<br/>blurred into a blob"]
+    SRC -->|"brush"| BR["thick overlapping<br/>brush strokes"]
+    SRC -->|"rect (occl-rect only)"| RC["rectangle"]
+    PPL --> AREA["size: area 0.5% to 50%<br/>log-uniform"]
+    COCO --> AREA
+    BR --> AREA
+    RC --> AREA
+    AREA --> HOLE["hole mask, 224 x 224 true/false"]
+    N0 --> HOLE
+    HOLE --> FILL{"fill: 1/5 each"}
+    CLEAN --> FILL
+    FILL --> F1["mean colour of visible pixels"]
+    FILL --> F2["white"]
+    FILL --> F3["black"]
+    FILL --> F4["one random colour"]
+    FILL --> F5["random noise pixels"]
+    F1 --> OCC["occluded photo<br/>painted in memory, no JPEG"]
+    F2 --> OCC
+    F3 --> OCC
+    F4 --> OCC
+    F5 --> OCC
+```
+
+The two photos of one hotel matter for the retrieval loss: each is the other's right answer.
+
+### One training step
+
+The inner loop of `main` in [`train.py`](train.py). The loss `sct_asym` and the model wrapper `OcclusionTrained` are stage 2's, imported unchanged.
+
+```mermaid
+flowchart TD
+    B["Batch: 64 hotels x 2 photos<br/>= 128 clean + 128 occluded"] --> T
+    B --> S
+    T["Teacher: frozen hotel DINOv3<br/>sees CLEAN photos"] --> G["g: 128 target vectors<br/>no gradient"]
+    S["Student: OcclusionTrained<br/>whole encoder trainable<br/>sees OCCLUDED photos, never the mask"] --> Q["q: 128 query vectors"]
+    Q --> D["Distillation: dist = 1 - cos(q_A, g_A)<br/>same photo: be the clean vector"]
+    G --> D
+    Q --> R["Retrieval: sct_asym<br/>q_A vs g of the OTHER photo of A's hotel = sp<br/>q_A vs closest wrong-hotel g = sn"]
+    G --> R
+    R --> HARD{"sn >= sp?<br/>an impostor is as close<br/>as the real hotel"}
+    HARD -->|"yes"| L1["loss = sn<br/>push the impostor away"]
+    HARD -->|"no"| L2["loss = softplus((sn - sp) / 0.1)<br/>widen the margin a bit more"]
+    D --> SUM["loss = dist + ret"]
+    L1 --> SUM
+    L2 --> SUM
+    SUM --> OPT["backward, clip grads at 1.0<br/>AdamW: backbone lr 1e-5, head lr 1e-4<br/>warm-up 500 steps, then cosine to 0"]
+    OPT --> S
+```
+
+**A worked example.** Photo A and photo B are two visits to hotel 7.
+- Distillation: if the student's vector for occluded A and the teacher's vector for clean A have cosine 0.93, `dist = 0.07`.
+- Retrieval, easy case: q_A against g_B gives sp = 0.62; the closest photo of any other hotel gives sn = 0.55. The real hotel wins, and the loss is `softplus((0.55 − 0.62)/0.1) = softplus(−0.7) ≈ 0.40`, a small push to widen the gap.
+- Retrieval, hard case: if the impostor scored sn = 0.66, it beats the real hotel; the loss is then 0.66, all aimed at pushing it down. The logged `hard` is the share of photos in this case (about 0.65 during phase 1, normal for this loss, since the batch always holds the closest impostor).
+
+**Reading notes.**
+- `hidden_patches(hole)` is computed but unused in phase 1, since the student never gets the mask; phase 2's feature fill uses it.
+- Selection uses VOC-A holes with mean fill. `val_sil` (training silhouettes) is only logged, never used to pick a checkpoint.
+- The gallery is never re-encoded: the teacher's clean vectors are both the training target and the gallery index.
+
+## 3. Setup
+
+- **Encoder and gallery:** the baselines author's hotel-trained DINOv3 ViT-B/16, as in stage 2. Query side only; the gallery keeps the frozen vectors.
+- **Training data:** stage 2's split, 195,140 Hotels-50K training photos of 23,076 non-test hotels (3,000 hotels held out). 40,000 steps × 128 photos = 5.1 M photo draws, about 26 passes over the photos; every draw gets a fresh augmentation, hole and fill, so no input repeats exactly.
+- **Training holes (`shapes.py`):** per photo 10% none, 80% one, 10% two; area log-uniform 0.5% to 50% of the frame. Sources: the 6,485 Hotels-50K training silhouettes; 29,924 COCO object masks of 79 classes (no people; each class at most 10% of the bank), Gaussian-blurred and thresholded into blobs; synthetic brush strokes at least 3% of the image side wide (median 21 px at 224 px), mostly overlapping strokes that cover a region. Check-in A stats over 10,000 draws: sources 40 / 29 / 30%, hidden area p10 / median / p90 0.8 / 4.6 / 25%.
+- **Fills:** 1/5 each mean colour, white, black, one random colour, random pixels, painted in memory. The official JPEG black and white dev images are never used: their compression alone moved R@10 by about 1 point.
+- **Training:** stage 2's `occl` recipe (above), fixed 40,000 steps with 500-step warm-up and cosine, bf16, 3 seeds per mix. Equal steps for every run, not equal time.
+- **Selection:** every 1,000 steps, 500 held-out TraffickCam queries (one per held-out hotel; gallery 21,331 held-out photos), each with one fixed hole from **VOC-A** (590 PASCAL VOC person outlines), 15% to 45% of the frame, mean fill. `best.pt` = best R@1 + R@10.
+- **Results (check-in C, `eval_phase1.py`):** (a) the same 500 held-out photos with **VOC-B** holes (600 other VOC outlines, never selected on), fills mean / white / black, plus clean; (b) the 1,000 dev queries, official holes at `low` / `medium` / `high`, the same fills, plus FLUX + frozen encoder. Paired bootstrap over queries (10,000 resamples, seed 0) against the frozen encoder and against FLUX; fill harm and fill help; mean and spread over seeds; encoder timing.
+
+## 4. How it was isolated, and the overfitting risks
+
+- **Only the holes change between mixes.** Same photos, steps, seeds, losses, fills and selection for all 9 runs; the three mixes differ in `--mix` alone.
+- **Three seeds per mix** show how much a run moves by chance alone. A difference between mixes smaller than the spread between seeds of one mix is not a difference.
+- **Overfitting to training photos.** Watched on the held-out curve: training loss keeps falling (distillation 0.088 at 5k steps → 0.069 at 40k), while the held-out score rises fast and then stays flat (VOC-A R@10 about 53 from 5k steps on, 54.2 at 40k for seed 0). Flat, not falling, means the student is not getting worse on unseen hotels, but the later steps buy little.
+- **Overfitting to the selection set.** `best.pt` is the best of 40 checks on the same 500 queries, so its VOC-A score is optimistic (picking the luckiest of many noisy scores). With 500 queries one query is 0.2 points and an R@10 interval is about ±2 points. That is why VOC-A numbers are never reported as results.
+- **What is independent of selection.** VOC-B uses different shapes but the **same 500 photos and gallery** as VOC-A, so it removes shape bias but not photo bias. **Dev** (1,000 queries, other hotels, official holes) is fully independent. **Dev-2** (838 queries) is scored once for the final stage-3 table, and **test** (2,000 queries) at most 3 times at the very end.
+- **Unseen shapes kept apart.** No model trains on VOC; VOC-A only selects, VOC-B only reports, split by VOC 2012's own segmentation train (VOC-A) and val (VOC-B) image lists, which share no image (`shapes.py voc_split`).
+- **Fill fairness.** The fill reaches only encoders that see hole pixels, and every table shows mean, white and black, so no method wins on fill choice.
+
+## 5. Pre-checks (training-free, dev)
+
+- **Fill colour (Q14, Q29; `precheck_colour.py`).** Frozen encoder at `high`, R@10 against white: the photo's mean colour +2.1 [+0.7, +3.6], the rarest hotel colour (RGB 159, 0, 255) −0.7, black −0.8. Stage 2's `occl` stays within ±0.6 of white for every fill. Mean colour is the headline fill.
+- **Portable objects (Q19, Q30, Q31; `precheck_portable.py`).** Two runs with Grounding DINO + SAM. v1 found portables in only 27 of 1,000 photos, with visible misses; v2 flagged 96.5% of photos, mostly fixtures, and hiding them cost 3.4 to 7.9 R@10. Neither measures portables, so the clutter arm is parked.
+
+## 6. Results
+
+Pending: phase 1 finishes about 2026-12-21 06:00, then check-in C.
+
+## 7. Reproduce
+
+Commands from the repo root. Data paths come from `data/paths.env` through `experiments/local_paths.py`; outputs go under `<DATA_ROOT>/stage3/`.
+
+```bash
+# 1. shape banks (CPU): COCO objects, VOC-A / VOC-B split, then the check-in A stats
+python experiments/stage3/shapes.py cache_coco
+python experiments/stage3/shapes.py voc_split
+python experiments/stage3/shapes.py stats
+
+# 2. dev-2 split (ids in experiments/stage3/manifests/dev2_ids.csv) and its query images
+python experiments/stage3/build_dev2_split.py
+python experiments/stage3/build_dev2_split.py make_queries
+
+# 3. check-in A grids: written under data/, made from dataset photos, never commit or share
+python experiments/stage3/checkin_grid.py
+
+# 4. pre-checks (one GPU each)
+python experiments/stage3/precheck_colour.py
+python experiments/stage3/precheck_portable.py
+
+# 5. phase 1: 9 runs, one GPU each (about 3.6 h on an A100 with --workers 20, 9.6 h on an A4000)
+python experiments/stage3/train.py --mix mixed --seed 0 --workers 20
+#    ... and mixed / people / rect x seeds 0, 1, 2
+#    smoke test: --steps 100 --val_every 50 --name smoke-mixed
+
+# 6. check-in C: frozen + every run with a best.pt; stops if the gate (dev high, white, R@10 34.0) fails
+python experiments/stage3/eval_phase1.py
+```
+
+## 8. Files
+
+| File | What it does |
+| --- | --- |
+| [`shapes.py`](shapes.py) | Hole shapes (COCO blobs, brush, rectangles, silhouettes), `ShapeSampler`, `fill`, the VOC-A / VOC-B split, sampler stats |
+| [`train.py`](train.py) | Phase-1 trainer |
+| [`phase1_common.py`](phase1_common.py) | Shared pieces: imports from stage 2, held-out queries with VOC holes, in-memory paint, encoder loading |
+| [`eval_phase1.py`](eval_phase1.py) | Check-in C scoring on held-out VOC-B and dev |
+| [`build_dev2_split.py`](build_dev2_split.py) | The dev-2 split |
+| [`checkin_grid.py`](checkin_grid.py) | Check-in A grids (local only) |
+| [`precheck_colour.py`](precheck_colour.py), [`precheck_portable.py`](precheck_portable.py) | Training-free pre-checks |
+| [`manifests/dev2_ids.csv`](manifests/dev2_ids.csv) | Dev-2 ids only (the repo is public) |
