@@ -2,7 +2,7 @@
 
 Writes docs/figures/stage1/mask_methods.svg. The hotel room is drawn here from simple shapes, so no dataset
 photo is involved. Which patches count as hidden is computed from the drawn silhouette with the rule stage 1
-uses: a patch is hidden if any of its pixels is in the hole.
+uses: a patch is hidden if any of its pixels is in the occlusion mask.
 
 The animation is plain CSS inside the SVG, which GitHub plays in a README. Without animation (print, PDF, or a
 reader who asked for reduced motion) the figure shows its finished state, with every step visible.
@@ -30,7 +30,7 @@ LOOP = 15.0  # seconds
 INK, SOFT, LINE = "#1f2933", "#52606d", "#9aa5b1"
 BLUE, HOLE, LEAK = "#5b8fc7", "#111111", "#e07b1a"
 
-# the person-shaped hole: (cx, cy, r) for the head, (x, y, w, h, rx) for the body and legs
+# the person-shaped occlusion mask: (cx, cy, r) for the head, (x, y, w, h, rx) for the body and legs
 HEAD = (83, 42, 10)
 BOXES = [(66, 53, 34, 44, 9), (69, 90, 12, 44, 3), (85, 90, 12, 44, 3)]
 
@@ -199,9 +199,9 @@ def row(pooling: bool, y0: float) -> str:
     at = lambda i: f'x="{(i % N) * PITCH}" y="{(i // N) * PITCH}"'  # noqa: E731
     slot = f'width="{CELL}" height="{CELL}" rx="2" fill="none" stroke="{LINE}" stroke-dasharray="3 3"'
     title = (
-        "Mask-aware pooling: the hole is left out at the end"
+        "Mask-aware pooling: hidden patches are left out at the end"
         if pooling
-        else "Visible-token encoding: the hole is removed at the start"
+        else "Visible-token encoding: hidden patches are removed at the start"
     )
     out = [f'<text class="t" x="{X_PHOTO}" y="{y0 + 18}">{title}</text>']
 
@@ -276,16 +276,16 @@ def row(pooling: bool, y0: float) -> str:
     y = top + box + 22
     text = (
         [
-            ["Every patch goes in,", "the hole included."],
-            ["Visible patches also", "read the hole (orange)."],
-            ["Hidden outputs are left", "out. The rest have still", "read the hole (dots)."],
+            ["Every patch goes in,", "hidden ones included."],
+            ["Visible patches also", "read hidden ones (orange)."],
+            ["Hidden outputs are left", "out. The rest have still", "read hidden ones (dots)."],
             ["Average of the", "visible outputs."],
         ]
         if pooling
         else [
-            ["Patches the hole", "touches are removed."],
+            ["Hidden patches", "are removed."],
             ["Visible patches only", "read each other."],
-            ["Only visible patches", "come out. None has", "read the hole."],
+            ["Only visible patches", "come out. None has", "read a hidden one."],
             ["Average of the", "visible outputs."],
         ]
     )
@@ -304,7 +304,7 @@ def main() -> None:
     )
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-labelledby="ti de">
 <title id="ti">Mask-aware pooling and visible-token encoding</title>
-<desc id="de">Two rows show the same photo passing through the encoder. In mask-aware pooling all patches enter, the visible patches read the hole, and the hidden outputs are left out of the average. In visible-token encoding the hidden patches are removed before the encoder, so no patch ever reads the hole.</desc>
+<desc id="de">Two rows show the same photo passing through the encoder. In mask-aware pooling all patches enter, the visible patches read the hidden ones, and the hidden outputs are left out of the average. In visible-token encoding the hidden patches are removed before the encoder, so no patch ever reads a hidden one.</desc>
 {style()}
 {defs()}
 <rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="10" fill="#ffffff" stroke="#d5dbe1"/>

@@ -4,24 +4,24 @@ _Called **stage 2** in the folder names and notes. Finished on December 20, 2026
 
 ## Premise
 
-TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so the search has to work with a hole in it. An image encoder turns the photo into a vector, and that vector is compared with a **gallery** of photos whose hotels are known. Hotels-50K, a public dataset built for this task, provides test photos with person-shaped holes in three sizes, called `low`, `medium` and `high`, which hide a median of about 1%, 14% and 26% of the photo.
+TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2015](https://doi.org/10.1109/aipr.2015.7444535); [Stylianou et al., 2017](https://doi.org/10.1109/aipr.2017.8457947); [Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so the search has to work with part of the photo hidden. The hidden part is called the **occlusion mask**. An image encoder turns the photo into a vector, and that vector is compared with a **gallery** of photos whose hotels are known. Hotels-50K, a public dataset built for this task, provides test photos with person-shaped occlusion masks at three levels, called `low`, `medium` and `high`, which hide a median of about 1%, 14% and 26% of the photo.
 
-The usual fix is to repaint the hole before searching. The best inpainter we know for this is FLUX.1 Fill, a large image generator that takes about 6.8 seconds per photo. Experiment 2 asks whether a small trained module can recover what the hole hides **without repainting the photo**, well enough to match or beat FLUX.
+The usual fix is to repaint the hidden region before searching. The best inpainter we know for this is FLUX.1 Fill, a large image generator that takes about 6.8 seconds per photo. Experiment 2 asks whether a small trained module can recover what the occlusion mask hides **without repainting the photo**, well enough to match or beat FLUX.
 
-[Experiment 1](../stage1/README.md) left a gap. With an encoder trained on hotel photos, a photo with a `high` hole painted black (the **black-mask query**) finds the right hotel in its top ten 34.2% of the time. This score is called R@10. The same photo with nothing hidden (the **clean query**) reaches 44.5. Repainting the hidden part with FLUX reaches 40.9, while the best training-free use of the mask reaches only 38.3. Using the mask was not enough on its own, so Experiment 2 trains something.
+[Experiment 1](../stage1/README.md) left a gap. With an encoder trained on hotel photos, a photo with a `high` occlusion mask painted black (the **black-mask query**) finds the right hotel in its top ten 34.2% of the time. This score is called R@10. The same photo with nothing hidden (the **clean query**) reaches 44.5. Repainting the hidden part with FLUX reaches 40.9, while the best training-free use of the occlusion mask reaches only 38.3. Using the occlusion mask was not enough on its own, so Experiment 2 trains something.
 
-The short answer is that our proposed method did not beat FLUX. A simpler and older idea did better: fine-tuning the encoder on photos with holes in them, which matches FLUX without repainting anything.
+The short answer is that our proposed method did not beat FLUX. A simpler and older idea did better: fine-tuning the encoder on photos with occlusion masks pasted on, which matches FLUX without repainting anything.
 
 ## What is feature-space inpainting?
 
-An inpainter such as FLUX fills the hole with **pixels**. The encoder then turns those pixels into **features**, the vectors of numbers it uses to describe each patch of the photo. Search only ever uses the features. Feature-space inpainting skips the pixels and predicts the features directly: given the visible patches, a small module guesses what the encoder would have written for the hidden patches if it had seen the whole photo.
+An inpainter such as FLUX fills the hidden region with **pixels**. The encoder then turns those pixels into **features**, the vectors of numbers it uses to describe each patch of the photo. Search only ever uses the features. Feature-space inpainting skips the pixels and predicts the features directly: given the visible patches, a small module guesses what the encoder would have written for the hidden patches if it had seen the whole photo.
 
 This is the method we designed for this project. The general idea is not new: Hou et al. (TPAMI, [arXiv 2106.12733](https://arxiv.org/abs/2106.12733)) and Wang et al. ([arXiv 2303.01656](https://arxiv.org/abs/2303.01656)) predict the features of hidden regions to recognize partly hidden people, and I-JEPA (ICCV 2023, [arXiv 2301.08243](https://arxiv.org/abs/2301.08243)) predicts features instead of pixels to pretrain an encoder. What we test is whether it works for hotel search, with a frozen encoder and an unchanged gallery. There were four reasons to try it:
 
 - **It fixes the loss of information inside the encoder,** as a collaborator at WashU suggested, instead of editing the photo.
-- **It keeps what makes FLUX useful.** Experiment 1 showed that part of FLUX's help reaches the visible patches, which attend to the filled region inside the encoder. Methods that ignore the hole cannot get that help.
+- **It keeps what makes FLUX useful.** Experiment 1 showed that part of FLUX's help reaches the visible patches, which attend to the filled region inside the encoder. Methods that ignore the hidden region cannot get that help.
 - **It invents nothing visible.** There are no painted pixels that an investigator could mistake for evidence.
-- **It needs no labels.** The training target is the encoder's own output on the same photo without the hole.
+- **It needs no labels.** The training target is the encoder's own output on the same photo without the occlusion mask.
 
 The encoder is a stack of 12 blocks. The first *k* blocks run on the visible patches only. The predictor then guesses the block-*k* features of the hidden patches, and the remaining blocks run on the visible and guessed patches together.
 
@@ -40,15 +40,15 @@ flowchart TD
 
 ## Methods compared
 
-Every method starts from the same hotel-trained encoder and changes only the **query side**. The gallery keeps the original encoder's vectors, so a gallery that is already in use never has to be encoded again. We call the original encoder **frozen**, because it is used exactly as it was trained by *the baselines author*, the lab member who ran the project's first experiment.
+Every method starts from the same hotel-trained encoder and changes only the **query side**. The gallery keeps that encoder's vectors, so a gallery that is already in use never has to be encoded again. We call it the **frozen encoder**, because it is used exactly as it was trained by *the baselines author*, the lab member who ran the project's first experiment.
 
-| Name | What is trained | Trained parameters | Is it told where the hole is? |
+| Name | What is trained | Trained parameters | Is it told where the occlusion mask is? |
 | --- | --- | --- | --- |
 | `fi-k4`, `fi-k8`, `fi-k12` | Feature-space inpainting after block 4, 8 or 12 (**our method**) | 7.69M | Yes |
 | `fi-ft-k8` | The same at block 8, with the encoder fine-tuned as well | 93.72M | Yes |
 | `masktoken` | A plain alternative to guessing | 7.08M | Yes |
-| `occl` | The whole encoder, on photos with holes | 86.03M | No |
-| `occl-clean` | The whole encoder, on photos without holes | 86.03M | No |
+| `occl` | The whole encoder, on photos with occlusion masks | 86.03M | No |
+| `occl-clean` | The whole encoder, on photos without occlusion masks | 86.03M | No |
 
 ### Feature-space inpainting
 
@@ -56,17 +56,17 @@ Three versions differ only in where the guess enters the encoder: after block 4,
 
 ### A plain mask token
 
-`masktoken` replaces every hidden patch with the same learned vector, which tells the encoder "something is missing here" without guessing what. Small add-on layers (LoRA) let the encoder adapt to it. It has about as many trained parameters as the predictor, so comparing the two shows whether guessing the features is worth more than marking the hole.
+`masktoken` replaces every hidden patch with the same learned vector, which tells the encoder "something is missing here" without guessing what. Small add-on layers (LoRA) let the encoder adapt to it. It has about as many trained parameters as the predictor, so comparing the two shows whether guessing the features is worth more than marking the hidden region.
 
 ### Occlusion training
 
-`occl` fine-tunes the whole encoder on photos with person silhouettes pasted on. It is never told where the hole is; it simply learns to give an occluded photo nearly the same vector as the clean one.
+`occl` fine-tunes the whole encoder on photos with person silhouettes pasted on. It is never told where the occlusion mask is; it simply learns to give an occluded photo nearly the same vector as the clean one.
 
-Training on pasted silhouettes is not our idea. It is the recipe of the [Hotels-50K paper](https://arxiv.org/abs/1901.11397) (Stylianou et al., AAAI 2019), which also released the training silhouettes we use. We include it as a baseline and re-test it on a 2025 encoder. What differs here is that only the query side is trained, and that the target is the original encoder's vector of the clean photo.
+Training on pasted silhouettes is not our idea. It is the recipe of the [Hotels-50K paper](https://arxiv.org/abs/1901.11397) (Stylianou et al., AAAI 2019), which also released the training silhouettes we use. We include it as a baseline and re-test it on a 2025 encoder. Unlike in that paper, only the query side is trained, and the target is the frozen encoder's vector of the clean photo. Both of these choices are published too, and we know the two papers only in part: Huber et al. (FG 2021, [arXiv 2112.05646](https://arxiv.org/abs/2112.05646)) train a network on masked faces to match a pre-trained network's vectors of the unmasked faces, and Budnik and Avrithis ([arXiv 2006.16331](https://arxiv.org/abs/2006.16331)) train the encoder of the queries against a gallery encoded by a fixed one.
 
 ### Clean training, as a control
 
-`occl-clean` repeats the `occl` recipe on photos with nothing hidden. Any fine-tuning might improve the encoder a little, so the difference between `occl` and `occl-clean` is the part that comes from training on holes.
+`occl-clean` repeats the `occl` recipe on photos with nothing hidden. Any fine-tuning might improve the encoder a little, so the difference between `occl` and `occl-clean` is the part that comes from training on occlusion masks.
 
 ## Setup
 
@@ -83,13 +83,13 @@ A model can look good simply because it was tuned on the photos it is scored on.
 
 ### How a training example is made
 
-Each training photo gets a hole made from one of the 6,485 silhouettes that Hotels-50K released for training, which are different from the silhouettes on its test photos. 80% of photos get one silhouette, 10% get two and 10% get none. Each covers between 0.5% and 50% of the photo, at a random position. The hole is filled with black, one random color or random noise, a third of the time each, so that no model can rely on one color. A patch counts as hidden if any of its pixels is in the hole.
+Each training photo gets an occlusion mask made from one of the 6,485 silhouettes that Hotels-50K released for training, which are different from the silhouettes on its test photos. 80% of photos get one silhouette, 10% get two and 10% get none. Each covers between 0.5% and 50% of the photo, at a random position. The hidden region is filled with black, one random color or random noise, a third of the time each, so that no model can rely on one color. A patch counts as hidden if any of its pixels is in the occlusion mask.
 
 ### What the models are trained to do
 
 All methods share the same two goals, and the inpainters have a third:
 
-1. **Match the clean photo.** The occluded photo's vector should be close to the vector the frozen encoder gives the same photo without the hole.
+1. **Match the clean photo.** The occluded photo's vector should be close to the vector the frozen encoder gives the same photo without the occlusion mask.
 2. **Find the right hotel.** It should be closer to another photo of the same hotel than to the most similar photo of any other hotel. This is the selectively contrastive triplet loss of Xuan, Stylianou, Liu and Pless (["Hard negative examples are hard, but useful"](https://arxiv.org/abs/2007.12749), ECCV 2020), which the baselines author also used to train the encoder.
 3. **Guess the features** (inpainters only). The predicted features should match the frozen encoder's features of the real patches.
 
@@ -97,7 +97,7 @@ Each model trained for 5 hours. It was scored on the held-out queries every 1,00
 
 ### Held-out queries
 
-Each of the 500 held-out queries has one fixed black silhouette, drawn to cover 15% to 45% of the photo. Parts that fall outside the frame are cut off, so the median hole covers 19%, which is closer to `medium` than to `high` in the number of patches it hides. The silhouettes come from the same collection used in training. That raises a question: did a model learn to cope with holes, or did it only memorize those shapes? To find out, the same 500 photos were scored again with 1,190 **person outlines from PASCAL VOC**, a public dataset whose shapes no model saw in training.
+Each of the 500 held-out queries has one fixed black silhouette, drawn to cover 15% to 45% of the photo. Parts that fall outside the frame are cut off, so the median occlusion mask covers 19%, which is closer to `medium` than to `high` in the number of patches it hides. The silhouettes come from the same collection used in training. That raises a question: did a model learn to cope with occlusion masks, or did it only memorize those shapes? To find out, the same 500 photos were scored again with 1,190 **person outlines from PASCAL VOC**, a public dataset whose shapes no model saw in training.
 
 ### Scoring and reference queries
 
@@ -106,7 +106,7 @@ The score is recall at 10 (R@10), the share of queries for which a photo from th
 Three reference queries, all scored with the frozen encoder, frame every table:
 
 - **the floor**, the black-mask query with nothing done to it;
-- **the bar to beat**, the same query with its hole repainted by FLUX;
+- **the bar to beat**, the same query with its hidden region repainted by FLUX;
 - **the ceiling**, the clean query.
 
 ### Checks on the setup
@@ -135,9 +135,9 @@ Three reference queries, all scored with the frozen encoder, frame every table:
 _500 held-out queries, silhouettes from the training collection._
 
 - **Our method ties FLUX.** All three frozen-encoder versions beat doing nothing, none beats FLUX, and it makes no measurable difference where the guess enters the encoder.
-- **Guessing the features was not worth more than marking the hole.** The plain mask token, with about as many trained parameters, is 2.0 points [+0.6, +3.6] above our best inpainter.
+- **Guessing the features was not worth more than marking the hidden region.** The plain mask token, with about as many trained parameters, is 2.0 points [+0.6, +3.6] above our best inpainter.
 - **Occlusion training does better.** `occl` is 3.2 points [+1.6, +5.0] above our best inpainter, and 3.8 above FLUX.
-- **Most of that gain comes from the holes.** `occl` beats its clean-trained control by 4.0 points [+2.0, +6.0]. The control itself gains 2.8 over doing nothing, so about 40% of `occl`'s gain is general fine-tuning.
+- **Most of that gain comes from the occlusion masks.** `occl` beats its clean-trained control by 4.0 points [+2.0, +6.0]. The control itself gains 2.8 over doing nothing, so about 40% of `occl`'s gain is general fine-tuning.
 - **Fine-tuning the encoder along with the predictor adds nothing over `occl`** (`fi-ft-k8` is −1.4 [−2.8, 0.0] against it).
 
 These scores flatter every trained model, because the same 500 queries were used to pick each checkpoint. The next two results do not reuse the training shapes, and the last one does not reuse the queries either.
@@ -160,7 +160,7 @@ Memorized shapes are not the whole explanation. `occl-clean` never saw a silhoue
 
 ### On the dev split, occlusion training does best and our method falls short of FLUX
 
-This is the fairest comparison, because neither the queries nor their holes played any part in choosing the models. It was run once, plus a repeat in a different number format that gave the same picture.
+This is the fairest comparison, because neither the queries nor their occlusion masks played any part in choosing the models. It was run once, plus a repeat in a different number format that gave the same picture.
 
 | Query or method | `low` | `medium` | `high` | `high`, vs. FLUX |
 | --- | --- | --- | --- | --- |
@@ -178,16 +178,16 @@ This is the fairest comparison, because neither the queries nor their holes play
 _R@10, black-mask query, 1,000 dev queries. FLUX scored 40.9 in Experiment 1 and 40.8 here, a difference of a single query._
 
 - **Feature-space inpainting falls short of FLUX.** With a frozen encoder it is 3.4 to 3.7 points below, which is significant. With a fine-tuned encoder it is level with FLUX, but 3.0 points [−4.6, −1.5] below `occl`.
-- **Occlusion training matches FLUX at `high` and beats it at `medium`** (+2.3 [+0.9, +3.7]), with no repainting at all. The lead at `medium` holds for a black hole but not for a white one (+1.1 [−0.5, +2.7]).
-- **It replaces the repainting step rather than beating it.** The FLUX row uses the original encoder. If the clean-trained control searches with FLUX-filled photos, it scores 42.6 at `high`, the same as `occl` without them (difference −0.2 [−1.9, +1.5]).
-- **Marking the hole again beats guessing its content.** `masktoken` is 2.4 points [+1.2, +3.7] above `fi-k12`.
-- **The holes are what matter.** At `high`, `occl` beats its clean-trained control by 5.2 points [+3.3, +7.1].
+- **Occlusion training matches FLUX at `high` and beats it at `medium`** (+2.3 [+0.9, +3.7]), with no repainting at all. The lead at `medium` holds for the black-mask query but not for the white-mask one (+1.1 [−0.5, +2.7]).
+- **It replaces the repainting step rather than beating it.** The FLUX row uses the frozen encoder. If the clean-trained control searches with FLUX-filled queries, it scores 42.6 at `high`, the same as `occl` without them (difference −0.2 [−1.9, +1.5]).
+- **Marking the hidden region again beats guessing its content.** `masktoken` is 2.4 points [+1.2, +3.7] above `fi-k12`.
+- **The occlusion masks are what matter.** At `high`, `occl` beats its clean-trained control by 5.2 points [+3.3, +7.1].
 - **At `low`, much of the gain is general.** The fine-tuned models also score 1 to 2 points higher on clean queries there, so they are partly just better encoders. `occl` still leads its control by 1.3 points [+0.2, +2.5].
-- **`occl` scores 1.7 points lower [−2.9, −0.6] with a white hole,** which is how TraffickCam's search website shows it. Most of that comes from the file, not the color. The black version is the dataset's own compressed file; when we paint the hole black ourselves, in the same way as the white one, the gap is only 0.6 [−0.5, +1.8] (measured in Experiment 3). The methods that are told where the hole is do not care about its color.
+- **`occl` scores 1.7 points lower [−2.9, −0.6] on the white-mask query,** which is how TraffickCam's search website shows it. Most of that comes from the file, not the color. The black version is the dataset's own compressed file; when we paint the hidden region black ourselves, in the same way as the white one, the gap is only 0.6 [−0.5, +1.8] (measured in Experiment 3). The methods that are told where the occlusion mask is do not care about its color.
 
 ### What this decided
 
-The main claim we set out to test, that a small module on a frozen encoder can match or beat FLUX, does not hold on the dev split. With the encoder fine-tuned as well, our method is level with FLUX but below plain occlusion training. The older recipe does what we had hoped our method would do. Experiment 3 therefore builds on the occlusion-trained encoder, and first asks whether its gain survives on holes of any shape.
+The main claim we set out to test, that a small module on a frozen encoder can match or beat FLUX, does not hold on the dev split. With the encoder fine-tuned as well, our method is level with FLUX but below plain occlusion training. The older recipe does what we had hoped our method would do. Experiment 3 therefore builds on the occlusion-trained encoder, and first asks whether its gain survives on occlusion masks of any shape.
 
 ### How this compares with earlier work
 
@@ -211,8 +211,8 @@ The last row is the closest to our results. Black et al. (IJCV 2021) made that c
 - **Each model was trained once.** Without repeat runs, we cannot say how much of a difference between two models is luck. Experiment 3 trains each model three times.
 - **Training was not equal.** Every model had 5 hours, but the three frozen-encoder inpainters ran on slower GPUs and took 23,544 to 29,616 steps, against 51,671 to 56,934 for the others. Their scores were nearly flat after the first few thousand steps, so more training may not have helped, but this was not tested.
 - **The models differ in size.** `occl` trains 11 times as many parameters as the inpainters. The fair match for the inpainters is `masktoken`.
-- **Being told where the hole is was not isolated.** `occl`, which is not told, beats `masktoken`, which is, but the two also differ in size.
-- **Passing the ceiling is not the same as seeing through the hole.** On held-out hotels `occl` scores above the frozen encoder's clean query, partly because it is also better on clean photos.
+- **Being told where the occlusion mask is was not isolated.** `occl`, which is not told, beats `masktoken`, which is, but the two also differ in size.
+- **Passing the ceiling is not the same as seeing through the occlusion mask.** On held-out hotels `occl` scores above the frozen encoder's clean query, partly because it is also better on clean queries.
 - **VOC outlines are not hotel silhouettes.** They include cropped, posed and partly hidden people, and part of the drop could come from that.
 - **FLUX was run slightly differently on the held-out photos,** on a square crop rather than the baselines author's 4:3 frame.
 - **The three goals were weighted equally.** The plan was to choose the weights on the held-out hotels, but no such search is on record.
@@ -278,7 +278,7 @@ python experiments/stage2/eval_heldout.py --voc --workers 12
 
 The dev comparison is `python experiments/stage2/eval_dev.py`. It first reproduces Experiment 1's frozen and FLUX scores, and stops if they differ by more than 0.15 points. There is no script for scoring the test queries yet.
 
-Training is not repeatable to the last digit, because the time budget lets a faster machine take more steps, and the random crops, holes and fills are not controlled by the seed. Expect the same ranking of methods, not the same decimals.
+Training is not repeatable to the last digit, because the time budget lets a faster machine take more steps, and the random crops, occlusion masks and fill colors are not controlled by the seed. Expect the same ranking of methods, not the same decimals.
 
 ## Files
 
@@ -292,7 +292,7 @@ Training is not repeatable to the last digit, because the time budget lets a fas
 | `flux_heldout.py` | Repaints the 500 held-out queries with FLUX. |
 | `eval_heldout.py` | Scores every model on the held-out queries; `--voc` uses the unseen outlines. |
 | `eval_dev.py` | Scores every model once on the dev split, against FLUX. |
-| `checkin_grid.py` | Draws a grid of training photos with pasted holes, to check them by eye. It contains dataset photos: never commit or share it. |
+| `checkin_grid.py` | Draws a grid of training photos with pasted occlusion masks, to check them by eye. It contains dataset photos: never commit or share it. |
 
 ## Full numbers
 
@@ -316,7 +316,7 @@ The tables above carry the story. These are the remaining numbers, kept here bec
 
 | Model | Clean | Black | White | FLUX-filled |
 | --- | --- | --- | --- | --- |
-| frozen | 32.0 / 44.5 | 20.8 / 34.2 | 19.5 / 34.0 | 27.7 / 40.8 |
+| frozen encoder | 32.0 / 44.5 | 20.8 / 34.2 | 19.5 / 34.0 | 27.7 / 40.8 |
 | `fi-k4` | 32.0 / 44.5 | 23.9 / 37.4 | 23.4 / 37.5 | 24.0 / 37.4 |
 | `fi-k8` | 32.0 / 44.5 | 23.8 / 37.3 | 24.3 / 37.1 | 23.8 / 37.3 |
 | `fi-k12` | 32.0 / 44.5 | 23.9 / 37.1 | 24.4 / 36.9 | 23.9 / 37.1 |
@@ -329,7 +329,7 @@ The tables above carry the story. These are the remaining numbers, kept here bec
 
 | Model | Clean query | Gain |
 | --- | --- | --- |
-| frozen, and all three `fi-k*` | 39.6 / 54.6 | none (identical by design) |
+| frozen encoder, and all three `fi-k*` | 39.6 / 54.6 | none (identical by design) |
 | `occl` | 40.6 / 56.0 | +1.4 [+0.4, +2.6] |
 | `masktoken` | 41.0 / 55.6 | +1.0 [0.0, +2.0] |
 | `fi-ft-k8` | 41.6 / 56.4 | +1.8 [+0.6, +3.2] |

@@ -67,6 +67,9 @@ docs/figures/ Credited example figures (docs/figures/stage0/CREDITS.md)
 - Black, Keshavarz, Souvenir. *Evaluation of Image Inpainting for Classification and Retrieval.* WACV 2020. The study this project updates.
 - Black, Keshavarz, Souvenir. *Evaluation of Inpainting and Augmentation for Censored Image Queries.* IJCV 2021. The journal version. It also compares inpainting with occlusion-augmented training on Hotels-50K (the 2019 person-silhouette recipe is one arm) and finds inpainting ahead. Our stage 2 and stage 3 re-test that comparison.
 - Stylianou et al. *Hotels-50K: A Global Hotel Recognition Dataset.* AAAI 2019.
+- Stylianou, Norling-Ruggles, Souvenir, Pless. *Indexing Open Imagery to Create Tools to Fight Sex Trafficking.* AIPR 2015. [doi:10.1109/aipr.2015.7444535](https://doi.org/10.1109/aipr.2015.7444535). The start of TraffickCam: a prototype of the phone app, a hotel photo database and two baseline matching methods.
+- Stylianou, Schreier, Souvenir, Pless. *TraffickCam: Crowdsourced and Computer Vision Based Approaches to Fighting Sex Trafficking.* AIPR 2017. [doi:10.1109/aipr.2017.8457947](https://doi.org/10.1109/aipr.2017.8457947). Describes the phone app and the search website.
+- Stylianou, Souvenir, Pless. *TraffickCam: Explainable Image Matching For Sex Trafficking Investigations.* AAAI Fall Symposium 2019. [arXiv 1910.03455](https://arxiv.org/abs/1910.03455)
 - Ruthardt, Gaur, Ramanan, Tapaswi, Asano. *Steerable Visual Representations* (SteerViT). ECCV 2026. [arXiv 2604.02327](https://arxiv.org/abs/2604.02327)
 - Inpainters compared: Telea (2004), LaMa (Suvorov et al., WACV 2022), MAT (Li et al., CVPR 2022), SDXL inpainting (Podell et al., 2023), ObjectClear (2025), FLUX.1 Fill (Black Forest Labs, 2024).
 - Everingham, Van Gool, Williams, Winn, Zisserman. *The PASCAL Visual Object Classes (VOC) Challenge.* IJCV 2010. We use the VOC 2012 release for the stage-0 checks and the unseen-shape test.

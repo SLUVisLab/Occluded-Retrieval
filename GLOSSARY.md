@@ -14,7 +14,7 @@ _Avoid_: database, index
 
 **Occlusion mask**:
 The region of a query photo that is hidden. In Hotels-50K it is a person-shaped silhouette from MS-COCO that comes with the dataset; in TraffickCam the investigator draws it, and it travels with the query as a separate input.
-_Avoid_: mask (on its own), hole, censored region
+_Avoid_: mask (on its own), hole, censored region. For the area of the photo it covers, write "hidden region".
 
 **Occlusion level**:
 How much of the photo an occlusion mask hides, as the dataset labels it: `low`, `medium` or `high`.
@@ -31,6 +31,10 @@ _Avoid_: black fill, masked photo, masked_black
 **White-mask query**:
 An occluded query with the hidden region set to white, as TraffickCam's search website shows it.
 _Avoid_: white fill, masked_white
+
+**Mean-mask query**:
+An occluded query with the hidden region set to the photo's own mean color; the main occluded query from stage 3 on.
+_Avoid_: hole query, mean fill
 
 **Filled query**:
 An occluded query after an inpainter has filled the hidden region.
@@ -69,11 +73,11 @@ _Avoid_: backbone (on its own)
 ## Measures
 
 **Fill harm**:
-The queries a black-mask query finds in its top 10 that a filled query, from any inpainter, pixel or feature, then misses.
+The queries that a query without a fill (black-mask in stages 1 and 2, mean-mask in stage 3) finds in its top 10 and a filled query, from any inpainter, pixel or feature, then misses.
 _Avoid_: hallucination rate, invented objects
 
 **Fill help**:
-The queries a filled query finds in its top 10 that the black-mask query misses; the mirror of fill harm.
+The queries a filled query finds in its top 10 that the same query without a fill misses; the mirror of fill harm.
 _Avoid_: recovered queries
 
 ## Filling
@@ -81,6 +85,10 @@ _Avoid_: recovered queries
 **Inpainting**:
 Filling an occlusion mask with guessed pixels; an **inpainter** is a model or algorithm that does it.
 _Avoid_: in-painting, in-painter
+
+**Sum**:
+The normalized vector of an occluded query added to that of its filled query, searched with once, so the fill is added instead of replacing the photo. With several fills, their vectors are averaged first.
+_Avoid_: blend, fusion (used for how a prompt enters an encoder), hole + fill sum
 
 ## Steering
 
@@ -103,7 +111,7 @@ Building the summary vector from the visible patches only, averaging the encoder
 _Avoid_: steering, token masking
 
 **Visible-token encoding**:
-Removing the hidden patches before the encoder runs, so it never sees the occlusion mask's region at all; a mask-based alternative to steering.
+Removing the hidden patches before the encoder runs, so it never sees the occlusion mask's region at all; a mask-based alternative to steering. Blocking them from attention in every block and leaving them out of the average gives the same vector.
 _Avoid_: token dropping, masking (on its own)
 
 **Mask-conditioned adapter**:
@@ -114,6 +122,10 @@ _Avoid_: mask steering, mask prompt
 Filling an occlusion mask inside the encoder instead of in the photo: a trained module predicts the features the hidden patches would have had on the clean query, from the visible patches.
 _Avoid_: feature hallucination, latent inpainting
 
+**Perfect guess**:
+A test that gives the hidden patches of an occluded query the features they have on its clean query; the ceiling for feature-space inpainting. It needs the clean query, so it is never a method.
+_Avoid_: oracle fill, perfect fill
+
 **Retrieval-augmented feature inpainting**:
 Feature-space inpainting that, when guessing the hidden patches, also looks at the top-ranked gallery photos from a first search with the occluded query.
 _Avoid_: RAG, query expansion
@@ -121,6 +133,10 @@ _Avoid_: RAG, query expansion
 **Query expansion**:
 The training-free retrieval trick of averaging a query's vector with its top-ranked gallery vectors and searching again; the baseline retrieval-augmented feature inpainting must beat.
 _Avoid_: re-ranking (a different step)
+
+**Re-ranking**:
+Comparing the top 100 photos of a first search with the query again, patch by patch, and putting them in a new order. It can only move photos that the first search already found.
+_Avoid_: query expansion (a different step), second search
 
 **Fill confidence**:
 A weight between 0 and 1 on each guessed hidden patch saying how much it counts next to the real visible patches; 0 is mask-aware pooling, 1 is a full feature fill.

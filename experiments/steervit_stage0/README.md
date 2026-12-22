@@ -134,13 +134,13 @@ On plain DINOv2, a hidden tile barely disturbs the visible patches, whatever it 
 ### Two lessons for the later experiments
 
 1. **Report attention with and without sink removal.** SteerViT removes attention sinks by default, and in our table that alone raises every score, by 1.7 to 4.9 points.
-2. **Do not use the authors' preprocessing with masks.** It crops the center of each photo, which would shift pixels away from their occlusion masks. The SteerViT runs of Experiment 1 resize the whole photo instead.
+2. **Do not use the authors' preprocessing with occlusion masks.** It crops the center of each photo, which would shift pixels away from their occlusion masks. The SteerViT runs of Experiment 1 resize the whole photo instead.
 
 ## What the results do not show
 
 - **Nothing about hotels or occlusion.** Check 2 measures where attention goes on mosaics, not whether retrieval improves. Experiment 1 tests prompts on occluded hotel photos.
 - **The reproduction is approximate.** The paper does not publish its exact protocol, so "reproduced" means the same size of effect under reasonable choices, not identical numbers.
-- **Check 3 is a weak stand-in for the real problem.** A square tile of an unrelated photo is not a person-shaped hole in a room, and DINOv2 is not one of the CLIP-style encoders that a black region hurts most. Its retrieval test is also too easy: averaging the visible patches scores 100 for every fill, so it cannot tell the fills apart.
+- **Check 3 is a weak stand-in for the real problem.** A square tile of an unrelated photo is not a person-shaped occlusion mask in a room, and DINOv2 is not one of the CLIP-style encoders that a black region hurts most. Its retrieval test is also too easy: averaging the visible patches scores 100 for every fill, so it cannot tell the fills apart.
 - **One planned check was not run.** An occluded-room test on public data (ADE20K rooms with COCO silhouettes) would have shown whether a black region holds attention. In the example mosaics, plain DINOv2 puts very little attention on the black bars around the photos, but that is an observation, not a result.
 
 ## Reproducing the experiment
@@ -207,4 +207,4 @@ Outputs go to `data/stage0/`. Images stay out of git, including the ones made fr
 | `mosaic_fig6.py` | Check 2: recreates Figure 6 on VOC mosaics, with eight scoring variants per model. |
 | `visible_tokens.py` | Check 3: visible-token encoding on VOC mosaics, compared with three fills. |
 | `readme_figures.py` | Makes the two example figures above from four credited COCO photos (needs `COCO_DIR`). |
-| `common.py` | Shared pieces: data paths, idle-GPU selection, checkpoint loading with a key check, and preprocessing that keeps photos aligned with their masks (`normalize_only`). |
+| `common.py` | Shared pieces: data paths, idle-GPU selection, checkpoint loading with a key check, and preprocessing that keeps photos aligned with their occlusion masks (`normalize_only`). |

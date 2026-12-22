@@ -1,4 +1,4 @@
-# Experiment 1: Using the mask or a prompt instead of repainting
+# Experiment 1: Using the occlusion mask or a prompt instead of repainting
 
 _Called **stage 1** in the folder names, run ids and notes. Finished on December 19, 2026. Measured on the dev split only; the test queries are untouched._
 
@@ -8,13 +8,13 @@ Experiment 1 is the first experiment on Hotels-50K photos. It asks whether a fro
 
 ## What is an occluded query?
 
-TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so part of the query photo is missing. Hotels-50K is a public dataset of hotel-room photos built for this task ([Stylianou et al., AAAI 2019](https://arxiv.org/abs/1901.11397)), and its test set imitates the masked person by giving each occluded test photo an **occlusion mask**: an image the same size as the photo in which every pixel is marked as either hidden or visible. We also call the hidden part the hole. The masks come in three sizes, `low`, `medium` and `high`, according to how much of the photo they hide.
+TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2015](https://doi.org/10.1109/aipr.2015.7444535); [Stylianou et al., 2017](https://doi.org/10.1109/aipr.2017.8457947); [Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so part of the query photo is missing. Hotels-50K is a public dataset of hotel-room photos built for this task ([Stylianou et al., AAAI 2019](https://arxiv.org/abs/1901.11397)), and its test set imitates the masked person by giving each occluded test photo an **occlusion mask**: an image the same size as the photo in which every pixel is marked as either hidden or visible. The occlusion masks come in three sizes, `low`, `medium` and `high`, according to how much of the photo they hide.
 
 The simplest occluded query, known as the **black-mask query**, is the dataset's own occluded file, in which the hidden pixels are painted black. This causes trouble for a Vision Transformer, which cuts a photo into small square patches and lets every patch attend to every other. Nothing tells the encoder that the black patches are missing rather than a dark wall or a black couch. They shape the embedding like any other part of the room, and through attention they also leak into the visible patches.
 
 ## Methods compared
 
-There are two broad ways to deal with the hole: repaint it before the photo reaches the encoder, or fix the loss of information inside the encoder. Experiment 1 also tests a third option, steering the encoder with a text prompt. This is where these approaches first meet on hotel photos in this project, and the result decided what every later experiment would have to beat.
+There are two broad ways to deal with the hidden region: repaint it before the photo reaches the encoder, or fix the loss of information inside the encoder. Experiment 1 also tests a third option, steering the encoder with a text prompt. This is where these approaches first meet on hotel photos in this project, and the result decided what every later experiment would have to beat.
 
 ```mermaid
 flowchart LR
@@ -38,31 +38,31 @@ _Where each method acts, shown for the hotel-trained encoder, whose retrieval ve
 
 ### Inpainting with FLUX
 
-The first approach repaints the hole in a process known as inpainting. The lab member who ran the project's first experiment, called *the baselines author* in this repo, compared several inpainters and found that FLUX.1 Fill, a large text-guided image generator, is the best one for this task ([tables](../../notes/results/hotels-50k-baselines.md)). We call that first experiment the baseline experiment. FLUX is asked to fill the masked region with "an empty hotel room", and only pixels inside the mask change. The result looks like a complete photo, but the filled region is invented: it shows a plausible room rather than the real one. Generating it takes about 6.6 seconds per query on an A100.
+The first approach repaints the hidden region in a process known as inpainting. The lab member who ran the project's first experiment, called *the baselines author* in this repo, compared several inpainters and found that FLUX.1 Fill, a large text-guided image generator, is the best one for this task ([tables](../../notes/results/hotels-50k-baselines.md)). We call that first experiment the baseline experiment. FLUX is asked to fill the hidden region with "an empty hotel room", and only pixels inside the occlusion mask change. The result looks like a complete photo, but the filled region is invented: it shows a plausible room rather than the real one. Generating it takes about 6.6 seconds per query on an A100.
 
-### Using the mask inside the encoder
+### Using the occlusion mask inside the encoder
 
-The second approach, suggested by a collaborator at WashU, fixes the loss of information inside the encoder instead of editing the photo. Experiment 1 tests two training-free ways of doing this with the mask:
+The second approach, suggested by a collaborator at WashU, fixes the loss of information inside the encoder instead of editing the photo. Experiment 1 tests two training-free ways of doing this with the occlusion mask:
 
-- **Mask-aware pooling** runs the encoder on the black-mask query as usual, but when the final patch outputs are averaged into the retrieval vector, the patches that fall inside the mask are left out.
-- **Visible-token encoding** removes those patches before the encoder runs, so the encoder only ever processes real pixels and the visible patches cannot attend to the hole at all.
+- **Mask-aware pooling** runs the encoder on the black-mask query as usual, but when the final patch outputs are averaged into the retrieval vector, the patches that fall inside the occlusion mask are left out.
+- **Visible-token encoding** removes those patches before the encoder runs, so the encoder only ever processes real pixels and the visible patches cannot attend to the hidden ones at all.
 
-Neither method changes the encoder's weights. The mask only decides which patches go in or which are averaged. A patch counts as hidden if any of its pixels is inside the mask.
+Neither method changes the encoder's weights. The occlusion mask only decides which patches go in or which are averaged. A patch counts as hidden if any of its pixels is inside the occlusion mask.
 
 Neither idea is ours:
 
-- **Mask-aware pooling is a region search, which was published in 2019.** [Stylianou, Souvenir and Pless (WACV 2019)](https://arxiv.org/abs/1901.00536) showed that when an encoder averages its patch outputs, the similarity of two photos splits exactly into one part per region. They then searched with a chosen region by adding up only its parts. If the chosen region is everything except the hole, the ranking is the same as with mask-aware pooling. [Black, Stylianou, Pless and Souvenir (WACV 2022)](https://openaccess.thecvf.com/content/WACV2022/papers/Black_Visualizing_Paired_Image_Similarity_in_Transformer_Networks_WACV_2022_paper.pdf) extended this to Vision Transformers, including one of the same size as ours trained on Hotels-50K.
+- **Mask-aware pooling is a region search, which was published in 2019.** [Stylianou, Souvenir and Pless (WACV 2019)](https://arxiv.org/abs/1901.00536) showed that when an encoder averages its patch outputs, the similarity of two photos splits exactly into one part per region. They then searched with a chosen region by adding up only its parts. If the chosen region is everything except the hidden region, the ranking is the same as with mask-aware pooling. [Black, Stylianou, Pless and Souvenir (WACV 2022)](https://openaccess.thecvf.com/content/WACV2022/papers/Black_Visualizing_Paired_Image_Similarity_in_Transformer_Networks_WACV_2022_paper.pdf) extended this to Vision Transformers, including one of the same size as ours trained on Hotels-50K.
 - **Visible-token encoding is the same idea as token dropping** in [Jain et al. (ICLR 2022)](https://arxiv.org/abs/2204.08945), who showed for image classification that a Vision Transformer handles missing regions better when their patches are dropped than when they are painted black.
 
 The two WACV papers used regions to find particular objects and to explain matches. What Experiment 1 adds is using a region to leave out an occlusion, and comparing that with repainting it.
 
-![Animation in two rows. With mask-aware pooling, all patches enter the encoder, the visible patches read the hole, and the hidden outputs are then left out of the average. With visible-token encoding, the hidden patches are removed before the encoder, so no patch reads the hole.](../../docs/figures/stage1/mask_methods.svg)
+![Animation in two rows. With mask-aware pooling, all patches enter the encoder, the visible patches read the hidden ones, and the hidden outputs are then left out of the average. With visible-token encoding, the hidden patches are removed before the encoder, so no patch reads a hidden one.](../../docs/figures/stage1/mask_methods.svg)
 
 _The two mask methods on a drawn example, for an encoder whose retrieval vector is an average of its patches. Inside the encoder, only the links between neighboring patches are drawn; in reality every patch can read every other._
 
 ### Steering with a text prompt
 
-The third approach uses SteerViT from [Experiment 0](../steervit_stage0/README.md). Instead of using the mask, it steers the encoder toward the parts of the room that a text prompt names, such as "the carpet and flooring pattern", in the hope that the embedding then leans less on whatever is hidden. The same prompt is applied to every query and every gallery photo, so that their vectors stay comparable.
+The third approach uses SteerViT from [Experiment 0](../steervit_stage0/README.md). Instead of using the occlusion mask, it steers the encoder toward the parts of the room that a text prompt names, such as "the carpet and flooring pattern", in the hope that the embedding then leans less on whatever is hidden. The same prompt is applied to every query and every gallery photo, so that their vectors stay comparable.
 
 Focusing a hotel search on particular objects is not new either. Bhavanasi and Stylianou (["Hotel Recognition Using Object Ensembles"](https://doi.org/10.1109/aipr60534.2023.10440661), AIPR 2023) trained a separate model for each type of object, partly because the victim can hide much of the photo. A text prompt is a way to choose the object without training a model for it.
 
@@ -74,14 +74,14 @@ Experiment 1 is measured on a development (dev) split of 1,000 occluded Hotels-5
 
 The dev photos are not taken from the gallery itself. They come from the Hotels-50K test set, and only from hotels that also appear in the gallery, so every query has a right answer to find. The baseline experiment's 2,000 test queries come from 1,589 of those hotels, and the dev split uses only the other 1,877. This keeps the two sets completely separate, so settings chosen on the dev split cannot have been tuned to a hotel that is later tested. That leaves 5,864 candidate photos. From the 1,877 hotels, 1,000 were picked at random, and then one photo was picked at random from each (seed 20261218).
 
-The occlusions themselves are not sampled by us. Every Hotels-50K test photo already comes with three official occluded versions, one for each level, each with its own mask. In each version a silhouette-shaped region of the room is hidden, standing in for the person an investigator would mask. Each dev photo is used at all three levels, so the same 1,000 rooms are scored every time. Because the photos were chosen at random, the mask sizes match those of the test queries:
+The occlusions themselves are not sampled by us. Every Hotels-50K test photo already comes with three official occluded versions, one for each level, each with its own occlusion mask. In each version a silhouette-shaped region of the room is hidden, standing in for the person an investigator would mask. Each dev photo is used at all three levels, so the same 1,000 rooms are scored every time. Because the photos were chosen at random, the occlusion-mask sizes match those of the test queries:
 
 | Median share of the photo hidden | `low` | `medium` | `high` |
 | --- | --- | --- | --- |
 | Dev split (1,000 queries) | 1.0% | 14.0% | 26.4% |
 | Test queries (2,000) | 1.0% | 14.2% | 27.0% |
 
-Before use, each mask is grown by 5 pixels at its edges, as in the baseline experiment, so that it also covers the halo of compression artifacts around the silhouette.
+Before use, each occlusion mask is grown by 5 pixels at its edges, as in the baseline experiment, so that it also covers the halo of compression artifacts around the silhouette.
 
 ### Scoring
 
@@ -89,9 +89,9 @@ Each query is searched against the gallery, and the main score is recall at 10 (
 
 ### Reference queries
 
-Each method is judged against two reference queries. The floor is the black-mask query: the occluded photo with nothing done to it. The ceiling is a **clean query**, made by pasting the real pixels back into the hole of the occluded file. The original unoccluded files are not used for this, because they were compressed differently from the occluded files and so differ from them by more than just the hole (see the [baseline checks](../baseline_checks/README.md)). Each method is reported as the share of the distance from floor to ceiling that it closes. For example, a method that scores halfway between the two closes 50% of the gap.
+Each method is judged against two reference queries. The floor is the black-mask query: the occluded photo with nothing done to it. The ceiling is a **clean query**, made by pasting the real pixels back into the hidden region of the occluded file. The original unoccluded files are not used for this, because they were compressed differently from the occluded files and so differ from them by more than just the hidden region (see the [baseline checks](../baseline_checks/README.md)). Each method is reported as the share of the distance from floor to ceiling that it closes. For example, a method that scores halfway between the two closes 50% of the gap.
 
-A third reference, the **white-mask query**, paints the hole white instead of black, which is how TraffickCam's search website shows a masked region. It runs alongside the black-mask query to check whether a conclusion depends on the color used to fill the hole.
+A third reference, the **white-mask query**, paints the hidden region white instead of black, which is how TraffickCam's search website shows a hidden region. It runs alongside the black-mask query to check whether a conclusion depends on the color used to paint the hidden region.
 
 ### Encoders
 
@@ -101,9 +101,9 @@ Experiment 1 uses three frozen encoders, meaning that none of them is trained an
 
 **The hotel-trained encoder** from the baseline experiment is the one that matters most. It is a DINOv3 ViT-B/16, with patches of 16 × 16 pixels, that was fine-tuned on photos from the Hotels-50K training hotels, none of which are test or dev hotels. It makes its retrieval vector in two steps. First, it averages the final outputs of its patches into a single vector of 768 numbers. Then it passes that average through a linear layer, a single learned weight matrix with no activation function, which reduces it to 512 numbers.
 
-This encoder takes no text, so the early and late fusion described in Experiment 0 do not apply to it. The two mask methods do follow the same split, though. Mask-aware pooling uses the mask late: every block of the encoder runs on the full photo, so the hidden patches still affect the visible ones through attention, and they are only left out of the final average. Visible-token encoding uses the mask early: the hidden patches are removed before the first block, so they never affect anything. Photos are prepared for this encoder the same way as in the baseline experiment. The short side is resized to 224 pixels, and the center 224 × 224 square is kept.
+This encoder takes no text, so the early and late fusion described in Experiment 0 do not apply to it. The two mask methods do follow the same split, though. Mask-aware pooling uses the occlusion mask late: every block of the encoder runs on the full photo, so the hidden patches still affect the visible ones through attention, and they are only left out of the final average. Visible-token encoding uses the occlusion mask early: the hidden patches are removed before the first block, so they never affect anything. Photos are prepared for this encoder the same way as in the baseline experiment. The short side is resized to 224 pixels, and the center 224 × 224 square is kept.
 
-**Plain DINOv3 ViT-B/16**, with no hotel training, is prepared the same way as the hotel-trained one and serves as a control. The two DINOv3 models have the same backbone and see the same pixels. They differ only in hotel training, which includes the final linear layer. A result that changes between them therefore comes from hotel training.
+**Plain DINOv3 ViT-B/16**, with no hotel training, is prepared the same way as the hotel-trained one and serves as a control. The two DINOv3 models have the same architecture and see the same pixels. They differ only in hotel training, which includes the final linear layer. A result that changes between them therefore comes from hotel training.
 
 ### Checks on the setup
 
@@ -111,15 +111,15 @@ Before trusting any comparison, we checked three things:
 
 - **The scale is right.** On the hotel-trained encoder at `high`, R@1 on the dev split is 32.0 for clean queries and 20.7 for black-mask queries. The baselines author measured 32.3 and 20.2 on the test queries. These are different queries, so this confirms the scale and is not an exact reproduction.
 - **Visible-token encoding is exact.** Keeping every patch gives the encoder's normal output, up to the rounding of half-precision (fp16) numbers.
-- **The hidden patches really are gone.** With visible-token encoding on plain DINOv2, clean and black-mask queries score identically at every level, as they must if the encoder never sees the hole.
+- **The hidden patches really are gone.** With visible-token encoding on plain DINOv2, clean and black-mask queries score identically at every level, as they must if the encoder never sees the hidden region.
 
 ## Results
 
 Names such as s1-03 refer to the list of runs in the [run index](#run-index) below. The results focus on `high`, because that is where the methods separate. At `low` and `medium`, neither FLUX nor a mask method beats the black-mask query significantly at R@10, on plain DINOv2 or on the hotel-trained encoder. Two differences do show at `medium` on the hotel-trained encoder: visible-token encoding is significantly *worse* than doing nothing (−2.0 [−3.7, −0.4]), and FLUX is ahead at R@1 (+2.4 [+0.9, +3.9]).
 
-### Without hotel training, using the mask is as good as repainting
+### Without hotel training, using the occlusion mask is as good as repainting
 
-On plain DINOv2, both mask methods recover most of what the hole costs. They land slightly above FLUX, whichever way FLUX's vector is made, but not by enough to rule out chance.
+On plain DINOv2, both mask methods recover most of what the occlusion costs. They land slightly above FLUX, whichever way FLUX's vector is made, but not by enough to rule out chance.
 
 | Query | How the vector is made | R@1 | R@10 | R@10 vs. black-mask |
 | --- | --- | --- | --- | --- |
@@ -134,7 +134,7 @@ On plain DINOv2, both mask methods recover most of what the hole costs. They lan
 
 _Plain DINOv2, `high`, 1,000 dev queries (run s1-02). Against FLUX with [CLS], mask-aware pooling is +1.1 [−0.4, +2.7] and averaged visible-token encoding is +1.5 [−0.1, +3.1]. Against FLUX with averaged patches, they are +0.6 [−0.5, +1.7] and +1.0 [−0.1, +2.1]._
 
-How the vector is made matters as much as the mask. Removing the hidden patches does nothing for the [CLS] vector, but helps when the visible patches are averaged.
+How the vector is made matters as much as the occlusion mask. Removing the hidden patches does nothing for the [CLS] vector, but helps when the visible patches are averaged.
 
 ### With hotel training, FLUX wins clearly
 
@@ -152,15 +152,15 @@ On the encoder that matters, FLUX beats both mask methods at `high`:
 
 _Hotel-trained DINOv3, R@10, 1,000 dev queries (run s1-03)._
 
-FLUX closes 65% of the gap between the black-mask and clean queries, against 40% for mask-aware pooling and 22% for visible-token encoding. The mask is still worth using when no inpainter is available: mask-aware pooling gains 4.1 points [+2.3, +5.9] over the black-mask query and generates nothing.
+FLUX closes 65% of the gap between the black-mask and clean queries, against 40% for mask-aware pooling and 22% for visible-token encoding. The occlusion mask is still worth using when no inpainter is available: mask-aware pooling gains 4.1 points [+2.3, +5.9] over the black-mask query and generates nothing.
 
 Three controls test how far this conclusion holds:
 
 - **Hotel training widens FLUX's lead.** On plain DINOv3, which sees the same pixels, FLUX (10.1) and the mask methods (9.7 each) do not differ significantly. With hotel training, FLUX's lead over visible-token encoding grows by 4.0 points [+1.5, +6.5]. Its lead over mask-aware pooling grows by 2.2 [−0.2, +4.6], which could still be chance. A plausible reading, which we did not test, is that an encoder trained on hotel rooms can make use of the plausible room FLUX paints, while a generic encoder gets little from it.
-- **It does not depend on how hidden patches are counted.** The rule above marks 52% of patches as hidden at `high`, so the mask methods throw away many real pixels. Hiding a patch only when more than half of it is inside the mask lowers that to 40%, and FLUX still wins (−2.3 for mask-aware pooling and −2.6 for visible-token encoding, both significant; run s1-03b).
-- **It depends a little on the color of the hole.** With a white hole, mask-aware pooling scores 39.2, and its distance to FLUX is no longer significant (−1.7 [−3.6, +0.2], against −2.6 with a black one). White also costs the untouched query 1.8 points [−3.1, −0.5] more than black at `medium`.
+- **It does not depend on how hidden patches are counted.** The rule above marks 52% of patches as hidden at `high`, so the mask methods throw away many real pixels. Hiding a patch only when more than half of it is inside the occlusion mask lowers that to 40%, and FLUX still wins (−2.3 for mask-aware pooling and −2.6 for visible-token encoding, both significant; run s1-03b).
+- **It depends a little on the color of the hidden region.** On the white-mask query, mask-aware pooling scores 39.2, and its distance to FLUX is no longer significant (−1.7 [−3.6, +0.2], against −2.6 on the black-mask query). White also costs the untouched query 1.8 points [−3.1, −0.5] more than black at `medium`.
 
-One row of the table hints at how FLUX helps. Averaging only the visible patches scores 40.6 on a FLUX-filled query, but 38.3 on a black-mask query (+2.3 [+0.5, +4.1]). The patches being averaged show the same real pixels in both cases, so part of FLUX's help reaches the *visible* patches, which attend to the filled region inside the encoder. The painted patches themselves add only another 0.3. A mask method that ignores the hole cannot get this help. On plain DINOv2 the effect is reversed (6.2 against 7.3), so it holds for the hotel-trained encoder only. This observation led directly to the method tested in [Experiment 2](../stage2/README.md).
+One row of the table hints at how FLUX helps. Averaging only the visible patches scores 40.6 on a FLUX-filled query, but 38.3 on a black-mask query (+2.3 [+0.5, +4.1]). The patches being averaged show the same real pixels in both cases, so part of FLUX's help reaches the *visible* patches, which attend to the filled region inside the encoder. The painted patches themselves add only another 0.3. A mask method that ignores the hidden region cannot get this help. On plain DINOv2 the effect is reversed (6.2 against 7.3), so it holds for the hotel-trained encoder only. This observation led directly to the method tested in [Experiment 2](../stage2/README.md).
 
 ### FLUX is stable on average, but not for every query
 
@@ -169,7 +169,7 @@ FLUX starts from random noise, so each run paints a different room. To see how m
 - **The average barely moves.** One fill scores between 40.8 and 41.3, depending on the random seed.
 - **Individual queries do move.** 45.9% of queries are found with at least one of the five fills, but only 36.4% with all five. About one query in ten depends on the luck of the draw.
 - **Averaging the five fills' vectors gains little,** at five times the cost. It scores 41.7, which is not a significant gain over one fill (+0.7 [−0.3, +1.7]). Combined with mask-aware pooling the gain is small but significant (41.8, +1.2 [+0.3, +2.2]).
-- **Disagreement between fills is a warning sign.** For the quarter of queries whose five vectors disagree most, R@10 is 28.0, against about 49 for the half that agree most. Agreement predicts a miss better than the size of the mask does, although modestly (AUROC 0.60 against 0.52, where 0.5 is a coin flip and 1 is perfect).
+- **Disagreement between fills is a warning sign.** For the quarter of queries whose five vectors disagree most, R@10 is 28.0, against about 49 for the half that agree most. Agreement predicts a miss better than the size of the occlusion mask does, although modestly (AUROC 0.60 against 0.52, where 0.5 is a coin flip and 1 is perfect).
 
 We also tried combining the FLUX ranking with the visible-token ranking, because on plain DINOv2 the two succeeded on different queries. On the hotel-trained encoder this adds nothing significant (at `high`, +0.7 [−0.6, +2.0] at best; run s1-05).
 
@@ -197,7 +197,7 @@ The choice of prompt matters. G1, D3, D6 and D7 give no significant gain on any 
 
 ### What this decided
 
-Repainting with FLUX, on the hotel-trained encoder, became the result to beat: 40.9 R@10 at `high`, against a ceiling of 44.5. Using the mask without any training is not enough, so Experiment 2 trains something. The prompts were run later, as a side experiment, and did not change that decision.
+Repainting with FLUX, on the hotel-trained encoder, became the result to beat: 40.9 R@10 at `high`, against a ceiling of 44.5. Using the occlusion mask without any training is not enough, so Experiment 2 trains something. The prompts were run later, as a side experiment, and did not change that decision.
 
 ## What the results do not show
 
@@ -294,4 +294,4 @@ Everything under `data/` stays out of git, because the repo is public and those 
 | `steer_prompts_dev.py` | The text prompts (s1-06). |
 | `readme_figure.py` | Draws the animated figure of the two mask methods above, without using any dataset photo. |
 | `show_examples.py` | Example panels of queries and their results. They contain dataset photos and stay in `data/`. |
-| `manifests/dev_1k_ids.csv` | The dev split as image ids, hotel ids and mask areas, with no paths. |
+| `manifests/dev_1k_ids.csv` | The dev split as image ids, hotel ids and occlusion-mask areas, with no paths. |

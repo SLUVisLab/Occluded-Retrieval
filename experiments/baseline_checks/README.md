@@ -1,4 +1,4 @@
-# Baseline checks: can a filled photo beat the real one?
+# Baseline checks: can a filled query beat the real photo?
 
 _Two short checks on the baseline experiment's saved results, run between Experiment 0 and Experiment 1. Finished on December 18, 2026. They use no GPU and train nothing._
 
@@ -15,7 +15,7 @@ The gain is real for two encoders, but it comes from how the files were saved, n
 
 ## What is in a Hotels-50K test photo?
 
-Each test photo comes as several separate JPEG files: the clean photo, and three occluded versions in which a person-shaped silhouette has been pasted on in black. The versions are called `low`, `medium` and `high`, and hide a median of 1.0%, 14.2% and 27.0% of the photo.
+Each test photo comes as several separate JPEG files: the original, unoccluded photo, and three occluded versions in which a person-shaped silhouette has been pasted on in black. The versions are called `low`, `medium` and `high`, and hide a median of 1.0%, 14.2% and 27.0% of the photo.
 
 Every time a photo is saved as a JPEG, its pixels change a little. The occluded versions were saved again after the silhouette was pasted on, so a clean file and an occluded file differ in **two** ways: the silhouette, and the compression. Comparing a repainted photo with the clean file therefore mixes up two effects.
 
@@ -30,7 +30,7 @@ flowchart LR
     F -.->|"unfair comparison:<br/>the compression<br/>differs too"| C
 ```
 
-This gives a clean test. If a filled photo beats the clean file, but `true_paste`, which involves no inpainting at all, gains just as much, then the gain comes from the file and not from the fill.
+This gives a clean test. If a filled query beats the clean file, but `true_paste`, which involves no inpainting at all, gains just as much, then the gain comes from the file and not from the fill.
 
 ## Setup
 
@@ -60,7 +60,7 @@ The score is recall at K (R@K): the share of queries for which a photo from the 
 
 ### Check 1: the gain comes from the file, not the fill
 
-OpenCLIP-H and SigLIP2 are the encoders whose filled photos had significantly beaten the clean file at `low`. The gain appears only at R@100. The table shows it for these two and for the hotel-trained encoder, in points above the original clean file:
+OpenCLIP-H and SigLIP2 are the encoders whose filled queries had significantly beaten the clean file at `low`. The gain appears only at R@100. The table shows it for these two and for the hotel-trained encoder, in points above the original clean file:
 
 | Encoder | FLUX | Telea | `true_paste` (no inpainting) |
 | --- | --- | --- | --- |
