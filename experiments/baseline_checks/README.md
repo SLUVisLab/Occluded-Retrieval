@@ -1,82 +1,129 @@
-# Baseline checks: do filled queries really beat the clean query?
+# Baseline checks: can a filled query beat the real photo?
 
-Two CPU-only re-examinations of the baselines author's saved results on the 2,000 Hotels-50K test queries. No new encoding and no GPU. Write-up: [`notes/results/clean-reference-check.md`](../../notes/results/clean-reference-check.md). Run log: [`runs/steerable-vit/RUNS.md`](../../runs/steerable-vit/RUNS.md), rows c-01 and c-02.
+_Two short checks on the baseline experiment's saved results, run between Experiment 0 and Experiment 1. Finished on December 18, 2026. They use no GPU and train nothing._
 
-## Run ids at a glance
+## Premise
 
-`c` means a check on the baselines author's existing results. These are CPU only and train no new model.
+This project searches for a hotel using a photo of one of its rooms, when part of that photo is hidden. The photos come from Hotels-50K, a public dataset of hotel-room photos. A lab member, called *the baselines author* in this repo, ran the first experiment, which we call the baseline experiment. They took photos with a part hidden, repainted the hidden part with several inpainters, and searched with the result ([tables](../../notes/results/hotels-50k-baselines.md)). When only a sliver of the photo was hidden, some repainted photos scored higher than the original, untouched photo. That is surprising: an inpainter can only guess what was there, while the original photo shows it.
 
-| Id | What it asks, in plain words | Script | Answer |
+One explanation was that modern inpainters create high-quality regions that help encoders trained on older data. This idea came from a collaborator at WashU, as relayed by the baselines author. If it were true, repainting could beat even the real pixels, and the later experiments would have to be designed around that. These checks ask two questions before any GPU time is spent on it:
+
+1. Is the gain real, and does it come from the repainted region?
+2. Does any inpainter beat the real pixels, at any size of hidden region, for any encoder?
+
+The gain is real for two encoders, but it comes from how the files were saved, not from the repainted region. And no inpainter reliably beats the real pixels. This decides which photo counts as the "clean" reference in later experiments.
+
+## What is in a Hotels-50K test photo?
+
+Each test photo comes as several separate JPEG files: the original, unoccluded photo, and three occluded versions in which a person-shaped silhouette has been pasted on in black. The versions are called `low`, `medium` and `high`, and hide a median of 1.0%, 14.2% and 27.0% of the photo.
+
+Every time a photo is saved as a JPEG, its pixels change a little. The occluded versions were saved again after the silhouette was pasted on, so a clean file and an occluded file differ in **two** ways: the silhouette, and the compression. Comparing a repainted photo with the clean file therefore mixes up two effects.
+
+The baselines author found this problem and made a fairer reference, called `true_paste`. It takes the occluded file and puts the real pixels back where the silhouette was. The result shows the same room as the clean file, but with the occluded file's compression.
+
+```mermaid
+flowchart LR
+    C["Clean file"] -->|"paste silhouette,<br/>save again"| O["Occluded file"]
+    O -->|"inpainter guesses<br/>the hidden pixels"| F["Filled query"]
+    O -->|"real pixels<br/>put back"| T["true_paste"]
+    F -.->|"fair comparison:<br/>same file, only the<br/>hidden region differs"| T
+    F -.->|"unfair comparison:<br/>the compression<br/>differs too"| C
+```
+
+This gives a clean test. If a filled query beats the clean file, but `true_paste`, which involves no inpainting at all, gains just as much, then the gain comes from the file and not from the fill.
+
+## Setup
+
+### Queries and gallery
+
+Both checks reuse the baseline experiment's saved rankings, so nothing is encoded again. Its 2,000 test queries are each searched against a **gallery** of 24,554 photos from 3,466 hotels, whose hotels are known.
+
+### Conditions
+
+Each query was searched in several versions, called conditions:
+
+- **Real pixels:** the original clean file, and `true_paste`.
+- **Hidden region left flat:** black, gray, or the photo's mean color.
+- **Hidden region repainted:** Telea (a classical method with no learned model), LaMa, MAT, SDXL, ObjectClear and FLUX.1 Fill.
+
+The inpainters' output is composited, meaning that only pixels inside the occlusion mask change. If better-looking filled regions really helped, the only way for that to show would be a score above `true_paste`.
+
+### Encoders
+
+Five encoders turn the photos into vectors for the search: CLIP-L, OpenCLIP-H, SigLIP2, plain DINOv3-B, and the baselines author's DINOv3-B fine-tuned on hotel photos.
+
+### Scoring
+
+The score is recall at K (R@K): the share of queries for which a photo from the right hotel appears in the top K results, for K = 1, 10 and 100. Every difference is measured on the same 2,000 queries and comes with a 95% confidence interval from a paired bootstrap, which re-draws the queries 10,000 times to see how much the difference moves by chance. An interval that excludes zero is unlikely to be chance.
+
+## Results
+
+### Check 1: the gain comes from the file, not the fill
+
+OpenCLIP-H and SigLIP2 are the encoders whose filled queries had significantly beaten the clean file at `low`. The gain appears only at R@100. The table shows it for these two and for the hotel-trained encoder, in points above the original clean file:
+
+| Encoder | FLUX | Telea | `true_paste` (no inpainting) |
 | --- | --- | --- | --- |
-| c-01 | At the `low` level, FLUX-filled queries score above the clean photo. Is that real? | `low_occlusion_gap.py` | No: re-saving the file does the same, so it is file compression, not inpainting |
-| c-02 | Does any filled query beat the real pixels (`true_paste`), at any level, for any encoder? | `fill_vs_true_paste.py` | No: 1 of 405 comparisons, about what chance gives |
+| OpenCLIP-H | +2.15 [+1.0, +3.3] | +1.75 [+0.6, +2.9] | +2.25 [+1.1, +3.4] |
+| SigLIP2 | +2.65 [+1.55, +3.75] | +1.6 [+0.4, +2.8] | +2.65 [+1.6, +3.7] |
+| DINOv3-B, hotel-trained | +0.3 [−0.4, +1.0] | +0.1 [−0.65, +0.85] | +0.05 [−0.6, +0.7] |
 
-## 1. Question
+For OpenCLIP-H and SigLIP2 the gain is real, but `true_paste` gains just as much as FLUX with no inpainting at all. Telea gains too, and a classical method cannot make anything look newer. Against `true_paste` directly, FLUX is a tie: 35.7 against 35.8 for OpenCLIP-H, and 33.2 against 33.2 for SigLIP2.
 
-**What it tests.** In the baselines author's tables, several filled queries score *above* the clean query at the `low` occlusion level on R@100 (OpenCLIP-H, SigLIP2). Is that gap real, and if it is, does it come from the inpainted region? Then, more generally: does any fill beat the real pixels at any level?
+### Check 2: no fill beats the real pixels
 
-**Why it was asked.** The WashU collaborator's idea, as the baselines author's 2026-12-11 update relays it, is that modern inpainters create "high quality regions" that encoders trained on older data may benefit from (the cause given: filled photos look newer). Our stage-1 and stage-2 design depended on whether filling can ever beat the real pixels, and we wanted to know before spending GPU time on that idea. `notes/results/clean-reference-check.md` has the quotes and the context. The baselines author had already found the underlying compression issue and made `true_paste` for it; these checks confirm that it explains the low-occlusion result and extend it to all levels.
+The second check compares every condition with `true_paste` at the same level. That makes 405 comparisons (5 encoders × 3 levels × 9 conditions × 3 values of K). Even if every fill were exactly as good as the real pixels, roughly 10 of them would come out significantly ahead by chance. This is only a rough guide, because the same queries recur in many comparisons. Only 1 does: Telea on plain DINOv3-B at `low`, by +0.25 points at R@1.
 
-## 2. Setup
+The larger the hidden region, the further the fills fall behind. At R@10, FLUX is the best fill at `medium` and `high` for every encoder, and this is how it compares with the real pixels (points relative to `true_paste`):
 
-- **Data:** the baselines author's 2,000 Hotels-50K test queries against a 24,554-photo gallery (3,466 hotels), at `low`, `medium` and `high` occlusion (median hidden area 1.0%, 14.2%, 27.0% of the photo, `notes/results/hotels-50k-baselines.md`). These are saved per-query top-100 rankings; nothing is re-encoded.
-- **Encoders (5):** `clip_l14`, `openclip_h14`, `siglip2_so400m`, `dinov3_b16` (no hotel training), `dinov3_b16_h50k` (the baselines author's hotel-trained DINOv3-B).
-- **Conditions:** the original clean file; `true_paste` (the real pixels put back into the occluded file); `masked_black`, `masked_gray`, `masked_mean`; and the fills `telea`, `lama`, `mat`, `sdxl_inpaint`, `objectclear`, `flux_fill`.
-- **Metric:** rank of the first same-hotel gallery photo within the top 100, reported as R@1, R@10 and R@100 (called `hotel@K` in the baselines author's files). Differences are in percentage points, from a paired bootstrap over the same 2,000 queries, 10,000 resamples, 95% interval (percentile), seed 0.
+| Encoder | `low` | `medium` | `high` |
+| --- | --- | --- | --- |
+| CLIP-L | −0.3 [−0.8, +0.15] | −1.0 [−1.85, −0.15] | −2.15 [−3.1, −1.2] |
+| OpenCLIP-H | −0.35 [−0.75, +0.05] | −0.6 [−1.5, +0.3] | −2.75 [−3.85, −1.65] |
+| SigLIP2 | −0.2 [−0.6, +0.2] | −1.3 [−2.15, −0.4] | −2.8 [−3.9, −1.7] |
+| DINOv3-B, plain | +0.1 [−0.1, +0.3] | −0.75 [−1.3, −0.25] | −1.0 [−1.65, −0.35] |
+| DINOv3-B, hotel-trained | −0.2 [−0.75, +0.35] | −0.9 [−1.85, +0.05] | −2.55 [−3.7, −1.4] |
 
-## 3. How it was isolated
+### What this changes
 
-- **Same queries, paired.** Every comparison uses the same 2,000 queries, so the difference is measured per query and the interval is for that difference, not for two separate scores.
-- **Two references, to separate the file from the fill.** A Hotels-50K clean file and an occluded file are separate JPEG files. Each save changes the pixels slightly, so "clean file" and "occluded file" differ by the silhouette *and* by compression. `true_paste` takes the occluded file and puts the real pixels back where the occlusion mask was: the same content as the clean file, with the occluded file's compression. If a fill beats the clean file, but `true_paste` (which has no inpainting at all) gains just as much, the gain comes from the file, not the fill (c-01).
-- **A fill that cannot make anything look newer.** Telea (classical, no learned model) also gains at `low`, which fits the file explanation (c-01).
-- **A strict test of the "high-quality regions" idea.** The baselines author's fills are composited: only pixels inside the occlusion mask change. So the only way a better-looking fill can show up is as a score above `true_paste`, the real pixels in the same file. c-02 compares every condition against `true_paste` at the same level (c-02).
-- **Count of comparisons.** c-02 makes 405 paired comparisons (5 encoders × 3 levels × 9 conditions × 3 values of k), so about 10 intervals would lie above zero by chance alone (2.5% of 405) even if every fill equalled `true_paste`. We found 1, so one lone hit says nothing by itself. The comparisons are correlated (the same queries recur), so this is a rough guide only.
-- **The code reads the baselines author's rankings read-only**, so the numbers can be rechecked against his files.
+**Every later comparison on the dataset's occluded files uses `true_paste` as its clean query, never the original clean file.** At R@100 the original files understate the real pixels by up to 2.65 points, which flatters inpainting. At R@1 the bias can go the other way (OpenCLIP-H at `low`: −0.85 [−1.65, −0.1]). The real pixels also remain a sensible ceiling, since no fill we tested reliably beats them. The idea that high-quality filled regions help encoders trained on older data is not supported by these results.
 
-## 4. Runs and results
+## What the results do not show
 
-| Run | Script and command | Headline result (source) |
+- **Why the occluded files retrieve better is unknown.** Their compression may be closer to that of the gallery photos, or their size may differ. This was not checked.
+- **Regenerating the whole photo is untested.** Only the hidden region was repainted here, so a "newer look" across the whole photo could not show up.
+- **The idea may have been meant differently.** It reached us through the baselines author's update, and the collaborator has not yet confirmed that reading.
+- **A tie is not proof of equality.** At `low`, "no difference" means that none was detected on 2,000 queries.
+
+## Reproducing the checks
+
+### Run index
+
+`c` means a check on existing results. The full log is in [`RUNS.md`](../../runs/steerable-vit/RUNS.md), and a longer write-up is in [`notes/results/clean-reference-check.md`](../../notes/results/clean-reference-check.md). That note rounds to one decimal; the CSV files the scripts write are the source for the numbers here.
+
+| Run | Check | Script |
 | --- | --- | --- |
-| c-01 | `low_occlusion_gap.py`, `python experiments/baseline_checks/low_occlusion_gap.py` | At `low`, R@100, in points above the original clean file (`data/checks/low_occlusion_gap.csv`): OpenCLIP-H: FLUX +2.15 [+1.0, +3.3], Telea +1.75 [+0.6, +2.9], `true_paste` +2.25 [+1.1, +3.4]. SigLIP2: FLUX +2.65 [+1.55, +3.75], Telea +1.6 [+0.4, +2.8], `true_paste` +2.65 [+1.6, +3.7]. Hotel-trained DINOv3-B: FLUX +0.3 [−0.4, +1.0], Telea +0.1 [−0.65, +0.85], `true_paste` +0.05 [−0.6, +0.7] |
-| c-02 | `fill_vs_true_paste.py`, `python experiments/baseline_checks/fill_vs_true_paste.py` | 405 comparisons against `true_paste` at the same level (`data/checks/fill_vs_true_paste.csv`): 1 has an interval above zero (Telea, plain DINOv3-B, `low`, R@1, +0.25 [+0.05, +0.5]). At `medium` and `high`, R@10, the best fill for every encoder is FLUX and is 0.6 to 2.8 points below `true_paste`. At `low`, R@100, FLUX against `true_paste`: OpenCLIP-H 35.7 vs 35.8 (−0.1 [−0.5, +0.3]), SigLIP2 33.2 vs 33.2 (0.0 [−0.4, +0.4]) |
+| c-01 | 1: every condition against the original clean file | `low_occlusion_gap.py` |
+| c-02 | 2: every condition against `true_paste` | `fill_vs_true_paste.py` |
 
-CPU time: seconds to a minute or two (the scripts only read ranking files and bootstrap).
+### Environment and data
 
-The notes and `RUNS.md` quote the same numbers rounded to one decimal (for example +2.1 and +2.6 for FLUX in c-01, +0.2 for the one c-02 hit); the CSV files carry two decimals and are the source here. The notes round the half-points down (2.15 → 2.1, 2.25 → 2.2, 2.65 → 2.6); nothing below depends on the difference.
+Use the environment from [Experiment 0](../steervit_stage0/README.md#environment). The scripts need only `numpy` and no GPU.
 
-At `high`, R@10, FLUX against `true_paste` (c-02, `data/checks/fill_vs_true_paste.csv`): CLIP-L −2.15 [−3.1, −1.2], OpenCLIP-H −2.75 [−3.85, −1.65], SigLIP2 −2.8 [−3.9, −1.7], plain DINOv3-B −1.0 [−1.65, −0.35], hotel-trained DINOv3-B −2.55 [−3.7, −1.4]. At `medium`, R@10, the FLUX gaps are −0.6 to −1.3.
+Set `INPAINT_RETRIEVAL_DIR`, the baselines author's project folder, in `data/paths.env` or in the environment. The scripts read `manifests/queries_2k.csv`, `manifests/gallery.csv` and `results/knn/*.csv` from it and never write to it.
 
-## 5. What the evidence shows, and what it doesn't
-
-**Shows**
-- **The "fill beats clean at `low`" gap is real for two encoders but comes from the file, not the fill** (c-01). For OpenCLIP-H and SigLIP2, `true_paste`, with no inpainting, gains as much as FLUX (+2.25 vs +2.15; +2.65 vs +2.65), and FLUX against `true_paste` is a tie (c-02). Telea gains too.
-- **Compare against `true_paste`, not the original clean files.** The original files bias comparisons by up to about 2.6 points in the direction that flatters inpainting (c-01). Stage 1 and 2 use `true_paste` as the clean query. `baselines.md` (2026-12-17) uses the original clean files and is the only posted table with a `low` level.
-- **No composited fill beats the real pixels, at any level or encoder** (c-02: 1 of 405 above `true_paste`, within what chance alone would give, and +0.25 R@1 is tiny). At `medium` and `high` every fill is below.
-- **So the idea as the baselines author relayed it** (high-quality filled regions help encoders trained on older data) **is not supported by these results.**
-
-**Does not show**
-- **Why the occluded files' compression retrieves better is not known.** It could be closer to how the gallery photos were compressed, or a size difference. Not checked.
-- **Whole-photo regeneration is untested.** These fills are composited, so a "newer look" of the whole photo cannot show up. Regenerating the whole photo with FLUX without compositing would need a separate run. This is not what the relayed idea says, and it is lower priority.
-- **The WashU collaborator's own meaning is not confirmed.** The idea comes via the baselines author's update; jmacd867 asked the WashU collaborator on 2026-12-18 and the reply is pending.
-- The checks use the baselines author's saved rankings and fills as they are. They test his pipeline's output, not every possible way of using an inpainter.
-- A non-significant interval (for example FLUX against `true_paste` at `low`) means no difference was detected on 2,000 queries, not that the difference is zero; the intervals are about ±0.4 to ±1.1 points.
-
-## 6. Reproduce
-
-**Environment:** the uv venv from [`experiments/steervit_stage0/README.md`](../steervit_stage0/README.md), plus `numpy` (both scripts use only the standard library and numpy). No GPU.
-
-**`data/paths.env` variable:** `INPAINT_RETRIEVAL_DIR`, the baselines author's inpaint-retrieval project. The scripts read `manifests/queries_2k.csv`, `manifests/gallery.csv` and `results/knn/*.csv` from it (read-only). The variable can also be set in the environment (`experiments/local_paths.py`).
+### Commands
 
 ```bash
 python experiments/baseline_checks/low_occlusion_gap.py     # writes data/checks/low_occlusion_gap.csv (450 rows) and prints the low-occlusion table; seconds
 python experiments/baseline_checks/fill_vs_true_paste.py    # writes data/checks/fill_vs_true_paste.csv (405 rows) and prints conditions above true_paste; seconds
 ```
 
-Expected: `2000 queries, 10000 paired bootstrap resamples` from the first script; the second prints the one Telea / plain DINOv3-B / `low` / R@1 row as the only interval above zero. Both ran on 2026-12-18 on CPU (RUNS.md).
+The first script should print `2000 queries, 10000 paired bootstrap resamples`. The second should print the single Telea row described above as the only interval above zero.
 
-## 7. Files
+## Files
 
 | Script | What it does |
 | --- | --- |
-| `low_occlusion_gap.py` | Re-scores the baselines author's per-query rankings and puts paired bootstrap intervals on (condition − original clean file) for every encoder, condition, level and k. Also holds the loaders reused by the second script. |
-| `fill_vs_true_paste.py` | Same bootstrap with `true_paste` at the same level as the reference, for every other condition. |
+| `low_occlusion_gap.py` | Check 1. Re-scores the saved rankings against the original clean file, for every encoder, condition, level and K. Also holds the loading code that the second script reuses. |
+| `fill_vs_true_paste.py` | Check 2. The same comparison with `true_paste` as the reference. |

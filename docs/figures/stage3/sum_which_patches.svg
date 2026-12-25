@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 516" width="900" height="516" role="img" aria-labelledby="ti de">
+<title id="ti">Which patches of the fill are added</title>
+<desc id="de">The filled query goes through the encoder once. Its patch outputs are then averaged in three ways, and each average is added to the vector of the mean-mask query. All 196 outputs: R@10 44.0. Only the filled patches, about 103: 44.1. Only the visible patches, about 93: 43.2.</desc>
+<style>
+text{font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2933;font-size:14.5px;font-variant-numeric:tabular-nums}
+.t{font-size:19px;font-weight:600}.h{font-size:14px;font-weight:600;fill:#52606d}.b{font-weight:600}.s{font-size:12.5px;fill:#52606d}
+</style>
+<defs><g id="scene">
+<rect width="138" height="138" fill="#ead9bd"/>
+<rect y="100" width="138" height="38" fill="#a9695a"/>
+<path d="M0 108H138M0 118H138M0 128H138" stroke="#c98d7c" stroke-width="2" stroke-dasharray="6 5"/>
+<rect x="8" y="10" width="42" height="46" fill="#8cc4e8" stroke="#ffffff" stroke-width="3"/>
+<path d="M29 10V56M8 33H50" stroke="#ffffff" stroke-width="2"/>
+<path d="M2 6H14V62H2ZM44 6H56V62H44Z" fill="#6f9a72"/>
+<rect x="106" y="12" width="26" height="20" fill="#f7f3ea" stroke="#8a5a33" stroke-width="3"/>
+<path d="M109 29L117 19L122 25L125 21L130 29Z" fill="#7aa37c"/>
+<rect x="4" y="66" width="8" height="52" rx="2" fill="#7a4a28"/>
+<rect x="8" y="84" width="104" height="28" rx="4" fill="#f4f1ea"/>
+<rect x="44" y="84" width="68" height="30" rx="4" fill="#3f6f9f"/>
+<rect x="13" y="76" width="26" height="12" rx="5" fill="#ffffff" stroke="#d5cdbd"/>
+<rect x="116" y="88" width="20" height="26" fill="#7a4a28"/>
+<rect x="124" y="68" width="4" height="20" fill="#5b4636"/>
+<path d="M118 70L122 54H130L134 70Z" fill="#f2b84b"/>
+</g><clipPath id="mask"><circle cx="83" cy="42" r="10"/><rect x="66" y="53" width="34" height="44" rx="9"/><rect x="69" y="90" width="12" height="44" rx="3"/><rect x="85" y="90" width="12" height="44" rx="3"/></clipPath>
+<g id="q-mean"><use href="#scene"/><g fill="#bfa58d"><circle cx="83" cy="42" r="10"/><rect x="66" y="53" width="34" height="44" rx="9"/><rect x="69" y="90" width="12" height="44" rx="3"/><rect x="85" y="90" width="12" height="44" rx="3"/></g></g>
+<g id="q-filled"><use href="#scene"/><g clip-path="url(#mask)"><rect x="68" y="58" width="30" height="34" rx="6" fill="#4f8a57"/><path d="M72 66H94M72 74H94" stroke="#3c6e44" stroke-width="2"/><rect x="66" y="86" width="34" height="11" rx="3" fill="#6aa673"/><path d="M71 97H76V132H71ZM90 97H95V132H90Z" fill="#5b3a22"/></g></g>
+<marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#52606d"/></marker></defs>
+<rect x="0.5" y="0.5" width="899" height="515" rx="10" fill="#ffffff" stroke="#d5dbe1"/>
+<text class="h" x="92" y="26" text-anchor="middle">1. Filled query</text>
+<text class="h" x="234" y="26" text-anchor="middle">2. Encoder</text>
+<text class="h" x="396" y="26" text-anchor="middle">3. Patch outputs</text>
+<text class="h" x="586" y="26" text-anchor="middle">4. Average, then add</text>
+<text class="h" x="806" y="26" text-anchor="middle">R@10</text>
+<g transform="translate(34 194.0) scale(0.84)"><use href="#q-filled"/><path d="M27 0V138M0 27H138" stroke="#ffffff" stroke-width="2"/><path d="M55 0V138M0 55H138" stroke="#ffffff" stroke-width="2"/><path d="M83 0V138M0 83H138" stroke="#ffffff" stroke-width="2"/><path d="M111 0V138M0 111H138" stroke="#ffffff" stroke-width="2"/><rect x="56" y="28" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="84" y="28" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="56" y="56" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="84" y="56" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="56" y="84" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="84" y="84" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="56" y="112" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/><rect x="84" y="112" width="26" height="26" rx="2" fill="none" stroke="#c2600c" stroke-width="2.5"/></g>
+<text class="c" x="92" y="329" text-anchor="middle">Outlined: patches</text>
+<text class="c" x="92" y="347" text-anchor="middle">with painted pixels</text>
+<path d="M158 252L184 252" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="190" y="225.0" width="88" height="54" rx="8" fill="#eef1f5" stroke="#9aa5b1"/>
+<text class="c" x="234" y="257" text-anchor="middle">Encoder</text>
+<text class="c" x="234" y="298" text-anchor="middle">runs once, on</text>
+<text class="c" x="234" y="316" text-anchor="middle">all patches</text>
+<path d="M286 235L334 112" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="344" y="60.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="60.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="60.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="407" y="60.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="428" y="60.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="81.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="81.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="81.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="81.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="81.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="102.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="102.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="102.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="102.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="102.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="123.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="123.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="123.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="123.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="123.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="144.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="144.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="144.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="144.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="144.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<path d="M453 112L476 112" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<text class="b" x="482" y="86" text-anchor="start">The whole fill</text>
+<rect x="482" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.65"/><rect x="492" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.45"/><rect x="502" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.95"/><rect x="512" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.75"/><rect x="522" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.55"/><rect x="532" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.35"/><rect x="542" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.85"/><rect x="552" y="100" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.65"/>
+<text class="s" x="522" y="143" text-anchor="middle">all 196</text>
+<text class="t" x="580" y="118" text-anchor="middle">+</text>
+<rect x="598" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.35"/><rect x="608" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.85"/><rect x="618" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.65"/><rect x="628" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.45"/><rect x="638" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.95"/><rect x="648" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.75"/><rect x="658" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.55"/><rect x="668" y="100" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.35"/>
+<text class="s" x="638" y="143" text-anchor="middle" style="fill:#2f6db0">mean-mask query</text>
+<path d="M688 112L752 112" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<text class="t" x="806" y="114" text-anchor="middle">44.0</text>
+<text class="s" x="806" y="134" text-anchor="middle">+1.7, 3 of 3 seeds</text>
+<path d="M286 252L334 252" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="344" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="365" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="386" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="407" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="428" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="344" y="221.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="365" y="221.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="386" y="221.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="221.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="221.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="344" y="242.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="365" y="242.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="386" y="242.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="242.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="242.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="344" y="263.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="365" y="263.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="386" y="263.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="263.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="263.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="344" y="284.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="365" y="284.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="386" y="284.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="407" y="284.5" width="19" height="19" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<rect x="428" y="284.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<path d="M453 252L476 252" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<text class="b" x="482" y="226" text-anchor="start">Its filled patches only</text>
+<rect x="482" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.75"/><rect x="492" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.55"/><rect x="502" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.35"/><rect x="512" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.85"/><rect x="522" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.65"/><rect x="532" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.45"/><rect x="542" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.95"/><rect x="552" y="240" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.75"/>
+<text class="s" x="522" y="283" text-anchor="middle">about 103 of 196</text>
+<text class="t" x="580" y="258" text-anchor="middle">+</text>
+<rect x="598" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.35"/><rect x="608" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.85"/><rect x="618" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.65"/><rect x="628" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.45"/><rect x="638" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.95"/><rect x="648" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.75"/><rect x="658" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.55"/><rect x="668" y="240" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.35"/>
+<text class="s" x="638" y="283" text-anchor="middle" style="fill:#2f6db0">mean-mask query</text>
+<path d="M688 252L752 252" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<text class="t" x="806" y="254" text-anchor="middle">44.1</text>
+<text class="s" x="806" y="274" text-anchor="middle">+1.9, 3 of 3 seeds</text>
+<path d="M286 269L334 392" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="344" y="340.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="340.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="340.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="407" y="340.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="428" y="340.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="361.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="361.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="361.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="407" y="361.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="428" y="361.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="382.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="382.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="382.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="407" y="382.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="428" y="382.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="403.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="403.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="403.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="407" y="403.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="428" y="403.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="344" y="424.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="365" y="424.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<rect x="386" y="424.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="407" y="424.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
+<rect x="428" y="424.5" width="19" height="19" rx="2" fill="#8a9bb0" fill-opacity="0.85"/>
+<path d="M453 392L476 392" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<text class="b" x="482" y="366" text-anchor="start">Its visible patches only</text>
+<rect x="482" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.85"/><rect x="492" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.65"/><rect x="502" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.45"/><rect x="512" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.95"/><rect x="522" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.75"/><rect x="532" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.55"/><rect x="542" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.35"/><rect x="552" y="380" width="8.5" height="24" rx="2" fill="#c2600c" fill-opacity="0.85"/>
+<text class="s" x="522" y="423" text-anchor="middle">about 93 of 196</text>
+<text class="t" x="580" y="398" text-anchor="middle">+</text>
+<rect x="598" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.35"/><rect x="608" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.85"/><rect x="618" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.65"/><rect x="628" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.45"/><rect x="638" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.95"/><rect x="648" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.75"/><rect x="658" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.55"/><rect x="668" y="380" width="8.5" height="24" rx="2" fill="#2f6db0" fill-opacity="0.35"/>
+<text class="s" x="638" y="423" text-anchor="middle" style="fill:#2f6db0">mean-mask query</text>
+<path d="M688 392L752 392" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
+<text class="t" x="806" y="394" text-anchor="middle">43.2</text>
+<text class="s" x="806" y="414" text-anchor="middle">+1.0, 1 of 3 seeds</text>
+<text class="s" x="866" y="500" text-anchor="end">Gains over the mean-mask query alone (42.2). Dev high, mean of three seeds.</text>
+</svg>

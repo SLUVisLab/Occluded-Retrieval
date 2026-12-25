@@ -6,9 +6,10 @@ Working notes for the project. The root [README](../README.md) is the short vers
 | --- | --- |
 | [`status.md`](status.md) | What has been done, what was decided, what's next. Update this first. |
 | [`plan.md`](plan.md) | The research plan, evaluation protocol and open questions. |
-| [`results/`](results/) | Results: the baselines author's baselines (copied as-is from Slack) and our own checks and stage results. |
+| [`results/`](results/) | Results: the baselines author's baselines (copied as-is from Slack), our own checks, and stages 0 and 1. Stages 2 and 3 are in their READMEs under [`experiments/`](../experiments/), stage 4 in [`specs/stage4.md`](specs/stage4.md). |
 | [`log.md`](log.md) | Dated log of discussions and decisions. Newest entry at the top. |
 | [`specs/`](specs/) | Experiment specs: what to run, how to measure it, when it is done. |
+| [`literature/`](literature/) | Literature reviews and prior-work searches. Each note says how its papers were checked. |
 
 ## Conventions
 
