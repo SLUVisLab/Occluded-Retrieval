@@ -10,7 +10,7 @@ So stage 3 asks whether gains survive **unseen shapes**, and reruns the comparis
 
 Why this framing (jmacd867, round 1 Q11, after a full-text read of the three re-ID papers): all three detect the occlusion rather than take it as given. None has a clean target for the hidden region, because real occlusions have no ground truth. None weights reconstructed features by confidence, and none makes several guesses. See [`notes/literature/stage3-arxiv-review.md`](../../notes/literature/stage3-arxiv-review.md).
 
-**Status:** accepted, 2026-12-20 (jmacd867, stage-3 design round 1). Details are in [`notes/specs/stage3.md`](../../notes/specs/stage3.md), agreed 2026-12-20.
+**Status:** accepted, 2026-12-20 (jmacd867, stage-3 design round 1). Details are in [`notes/specs/stage3.md`](../../notes/specs/stage3.md), agreed 2026-12-20. **Update 2026-12-21 (jmacd867, Q41):** the headline is parked. Tests without training showed that even a perfect guess adds at most 4.0 R@10 points at dev `high` on the occlusion-trained encoder, so the 12 planned runs (feature fill, fill confidence, retrieval augmentation, DFPC-style baseline) were not trained. Multi-guess inpainting, which was to follow them, was not started. This bounds what a guesser could win; it does not show that one fails. The unseen-shape study was run, and it is a re-test: Black et al. (IJCV 2021) had already found on Hotels-50K that the shape used in training matters little. Results: [`experiments/stage3/README.md`](../../experiments/stage3/README.md).
 
 ## Considered options
 

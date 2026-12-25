@@ -90,6 +90,10 @@ _Avoid_: in-painting, in-painter
 The normalized vector of an occluded query added to that of its filled query, searched with once, so the fill is added instead of replacing the photo. With several fills, their vectors are averaged first.
 _Avoid_: blend, fusion (used for how a prompt enters an encoder), hole + fill sum
 
+**Learned fill**:
+A fill trained for one fixed encoder, so that the filled query's vector comes close to the clean query's; it does not have to look natural. It can be the same for every photo or made for each one.
+_Avoid_: learned infill, encoder-aware fill, adversarial fill
+
 ## Steering
 
 **Steering**:

@@ -1,10 +1,10 @@
 # Occluded-Retrieval
 
-**Joint training of inpainting and retrieval for occluded image search.**
+**Image retrieval when the query photo has part of the scene hidden.**
 
 Image search often gets query photos where part of the scene is hidden: by a person, by an object, or by a region masked for privacy. The usual fix is two separate steps. A pre-trained inpainter fills the hidden region, then a retrieval model searches with the filled query. The two are trained apart, so the inpainter learns to look realistic, not to be useful for search. When much of the photo is hidden, a diffusion inpainter can invent content (furniture that was never there, for example), which pulls the search toward the wrong match.
 
-We train the inpainter and the retrieval model **together**, so the inpainter learns to fill hidden regions in ways that keep retrieval accurate, and the retrieval model adapts to what the inpainter produces. Applications include hotel image search (Hotels-50K / TraffickCam) and privacy-preserving visual search.
+The long-term goal is to train the inpainter and the retrieval model **together**, so the inpainter learns to fill hidden regions in ways that keep retrieval accurate, and the retrieval model adapts to what the inpainter produces. The work so far comes before that: stages 2 and 3 trained the query side, and stage 4 trains a small learned fill for one fixed encoder. Results are on the [front page](../README.md) and in [`notes/status.md`](../notes/status.md). Applications include hotel image search (Hotels-50K / TraffickCam) and privacy-preserving visual search.
 
 ## Starting point
 
@@ -20,7 +20,7 @@ Recall at 1 (R@1, %): the share of queries whose first result is from the correc
 | DINOv3-B (hotel-trained) | `high` | 20.2 | 21.6 | 22.8 | 19.6 | 22.8 | 26.1 | **29.4** | 32.3 |
 | DINOv3-B (hotel-trained) | `medium` | 26.8 | 27.1 | 27.6 | 25.7 | 25.9 | 28.9 | **30.3** | 32.4 |
 
-Full results, with CLIP-L, SigLIP2, generic DINOv3, R@10/R@100 and three more datasets (Stanford Online Products, Google Landmarks v2, COCO text-to-image), are in [`OVERVIEW.md`](OVERVIEW.md) and [`baselines.md`](baselines.md).
+Full results, with CLIP-L, SigLIP2, generic DINOv3, R@10/R@100 and three more datasets (Stanford Online Products, Google Landmarks v2, COCO text-to-image), are in [`notes/results/overview.md`](../notes/results/overview.md) and [`notes/results/hotels-50k-baselines.md`](../notes/results/hotels-50k-baselines.md).
 
 What the baselines show:
 
@@ -32,7 +32,7 @@ What the baselines show:
 
 1. **Baselines** *(done, above)*: pre-trained inpainters × encoders × datasets.
 2. **Bounds**: the black-mask query is the floor, the clean query is the ceiling, and the best inpainter per query is an oracle ceiling for "pick a better off-the-shelf inpainter".
-3. **Encoder-only baseline**: train the retrieval model on occluded photos with no inpainter, so the encoder learns to ignore the hidden region. Joint training has to beat this, or the inpainter adds cost for nothing.
+3. **Encoder-only baseline** *(done in stages 2 and 3)*: train the retrieval model on occluded photos with no inpainter, so the encoder learns to cope with the hidden region. Joint training has to beat this, or the inpainter adds cost for nothing.
 4. **Inpainter fine-tuning on synthetic occlusion masks**: paste them onto clean photos to get pairs (occluded photo, clean photo) for free.
 5. **Joint fine-tuning**: train the inpainter on a retrieval loss (the filled query's embedding should match the clean query's embedding and not other hotels'), plus a pixel term so the fill still looks like a room. Then unfreeze the encoder.
 
@@ -41,13 +41,13 @@ What the baselines show:
 ## Evaluation protocol
 
 - Splits: training queries, development queries (for tuning) and **held-out test queries**. Nobody tunes on the test queries.
-- The test queries and the scoring code live outside the training environment (a separate eval server or a read-only container mount). The eval code is checked against a stored hash before any result is reported.
+- *Proposed, not yet set up:* the test queries and the scoring code live outside the training environment (a separate eval server or a read-only container mount), and the eval code is checked against a stored hash before any result is reported.
 - Test results are computed once per finished method, not once per experiment, and we report every run, not just the best seed.
 
 ## Open questions
 
 - **Joint training through a diffusion model is expensive.** FLUX.1 Fill has about 12B parameters, and backpropagating through many denoising steps is costly. Options: LoRA fine-tuning, backpropagating through only the last few steps, a distilled few-step model, or a feed-forward inpainter (LaMa or MAT) as the jointly trained model.
-- **Does the encoder have to change?** If the encoder is fine-tuned, the whole gallery must be re-embedded. Fine-tuning only the inpainter keeps the gallery embeddings valid.
+- **Does the encoder have to change?** If the gallery side is fine-tuned too, the whole gallery must be re-embedded. Fine-tuning only the inpainter, or only the query side as in stages 2 and 3, keeps the gallery embeddings valid.
 - **Will a retrieval-trained inpainter still look like a room?** Trained only on retrieval, it may learn to paint patterns the encoder likes rather than plausible scenes. The pixel term is there to guard against that, and the trade-off should be measured.
 
 ## References
