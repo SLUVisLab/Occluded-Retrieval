@@ -74,7 +74,7 @@ text{font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f293
 <text class="s" x="638" y="143" text-anchor="middle" style="fill:#2f6db0">mean-mask query</text>
 <path d="M688 112L752 112" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
 <text class="t" x="806" y="114" text-anchor="middle">44.0</text>
-<text class="s" x="806" y="134" text-anchor="middle">+1.8, 3 of 3 seeds</text>
+<text class="s" x="806" y="134" text-anchor="middle">+1.7, 3 of 3 seeds</text>
 <path d="M286 252L334 252" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="344" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
 <rect x="365" y="200.5" width="19" height="19" rx="2" fill="none" stroke="#9aa5b1" stroke-dasharray="3 3"/>
@@ -146,6 +146,6 @@ text{font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f293
 <text class="s" x="638" y="423" text-anchor="middle" style="fill:#2f6db0">mean-mask query</text>
 <path d="M688 392L752 392" stroke="#52606d" stroke-width="2" marker-end="url(#arrow)"/>
 <text class="t" x="806" y="394" text-anchor="middle">43.2</text>
-<text class="s" x="806" y="414" text-anchor="middle">+1.1, 1 of 3 seeds</text>
+<text class="s" x="806" y="414" text-anchor="middle">+1.0, 1 of 3 seeds</text>
 <text class="s" x="866" y="500" text-anchor="end">Gains over the mean-mask query alone (42.2). Dev high, mean of three seeds.</text>
 </svg>

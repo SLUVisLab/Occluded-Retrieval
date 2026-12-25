@@ -1,17 +1,19 @@
 # Experiment 3: Occlusion masks of any shape, and what a fill can still add
 
-_Called **stage 3** in the folder names and notes. As of the morning of December 22, 2026: every result below was measured on held-out hotels or the dev split. The [final check](#the-final-check-one-scoring-on-new-queries) on new queries is being prepared. What it will compare is fixed, but nothing has been scored. The test queries are untouched._
+_Called **stage 3** in the folder names and notes. Finished on December 22, 2026. Parts 1 and 2 were measured on held-out hotels or the dev split. The [final check](#the-final-check-one-scoring-on-new-queries) on new queries was scored once: six of its seven comparisons held and one did not. The test queries are untouched._
 
 ## Premise
 
-TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2015](https://doi.org/10.1109/aipr.2015.7444535); [Stylianou et al., 2017](https://doi.org/10.1109/aipr.2017.8457947); [Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so the search has to work with part of the photo hidden. The hidden part is called the **occlusion mask**. An image encoder turns the photo into a vector, and that vector is compared with a **gallery** of photos whose hotels are known. One way to deal with it is to repaint the hidden region first, as Black et al. (WACV 2020) did on Hotels-50K, the dataset we use. The best inpainter we know for this is FLUX.1 Fill (Black Forest Labs, 2024), a large image generator that takes 6.5 to 6.8 seconds per photo.
+TraffickCam is a system for finding the hotel in which a photo of a trafficking victim was taken ([Stylianou et al., 2015](https://doi.org/10.1109/aipr.2015.7444535); [Stylianou et al., 2017](https://doi.org/10.1109/aipr.2017.8457947); [Stylianou et al., 2019](https://arxiv.org/abs/1910.03455)). Travelers contribute photos of their hotel rooms through a phone app, and investigators search them, along with other public hotel photos, on a separate website. Before searching, an investigator masks anything sensitive in the photo, above all the victim, so the search has to work with part of the photo hidden. The hidden part is called the **occlusion mask**. An image encoder turns the photo into a vector, and that vector is compared with a **gallery** of photos whose hotels are known. One way to deal with it is to repaint the hidden region first, as Black et al. (WACV 2020) did on Hotels-50K, the dataset we use. Its test photos come with person-shaped occlusion masks at three levels, `low`, `medium` and `high`, which hide a median of about 1%, 14% and 26% of the photo. The best inpainter we know for this is FLUX.1 Fill (Black Forest Labs, 2024), a large image generator that takes 6.5 to 6.8 seconds per photo.
 
 [Experiment 2](../stage2/README.md) found that repainting can be avoided: an encoder fine-tuned on photos with person-shaped occlusion masks does as well as FLUX. Experiment 3 asks two questions about that encoder.
 
 1. **Does it cope with occlusion masks of any shape?** It lost about 40% of its gain on person outlines it had never seen. Real investigators hide whatever is in the photo, and no two occlusion masks are the same. Part 1 tests whether training on more varied shapes fixes this.
 2. **Can filling the hidden region still add anything?** Part 2 measures how much room is left on top of this encoder, before any time is spent training something new.
 
-In short, the shape used in training turns out to matter very little, and there is little room left. Even a perfect guess of the hidden part would add only 4 points. What helped most was to *add* the vector of a FLUX fill to the vector of the occluded query, instead of replacing one with the other. Comparing photos patch by patch also helped, but about as much on clean queries. Two much cheaper inpainters, Telea and LaMa, gave no gain that we could detect when used the same way. All of this still has to hold on queries we have not looked at yet, which is the purpose of the final check.
+In short, the shape used in training turns out to matter very little, and there is little room left. Even a perfect guess of the hidden part would add only 4 points at `high` to R@10, the share of queries that find the right hotel in the top ten. What helped most was to *add* the vector of a FLUX fill to the vector of the occluded query. Comparing photos patch by patch also helped, but about as much on clean queries. Two much cheaper inpainters, Telea and LaMa, gave no gain that we could detect when used the same way.
+
+The [final check](#results-on-the-new-queries), on queries we had not looked at before, confirmed six of the seven comparisons we had fixed for it. It did not confirm the gain from comparing patches at the `medium` level. It also did not show again that adding the fill beats replacing the photo with it, a comparison that was not among the seven.
 
 ## What is occlusion training?
 
@@ -94,17 +96,17 @@ If the same photos and occlusion masks both pick the best checkpoint and produce
 | 500 held-out queries | VOC-A: 590 person outlines from PASCAL VOC ([Everingham et al., 2010](https://doi.org/10.1007/s11263-009-0275-4)) | Picking the best checkpoint of each run |
 | The same 500 photos | VOC-B: 600 other person outlines | Reporting |
 | Dev split: 1,000 queries from other hotels | The dataset's official silhouettes | Reporting |
-| Dev-2: 838 queries from yet other hotels | The dataset's official silhouettes | [One final check](#the-final-check-one-scoring-on-new-queries), not scored yet |
+| Dev-2: 838 queries from yet other hotels | The dataset's official silhouettes | [One final check](#the-final-check-one-scoring-on-new-queries), scored once |
 
 No model trains on any VOC shape. The held-out queries search the other photos of 3,000 hotels that were kept out of training (21,331 photos including the queries). The dev queries search the same 24,554-photo gallery as in Experiment 1, with the official occlusion masks at three levels: `low`, `medium` and `high`, which hide a median of 1.0%, 14.0% and 26.4% of the photo. The encoder sees only the central square of the photo, where a `high` occlusion mask covers a larger share, a median of 39%. The held-out occlusion masks are smaller, with a median of 19%.
 
 #### Scoring
 
-The score is recall at 10 (R@10): the share of queries for which a photo from the right hotel appears in the top ten results. The Hotels-50K paper reports the same measure as "top-K accuracy". Differences come with a 95% interval from a paired bootstrap over the same queries, and an interval that excludes zero is unlikely to be chance. For trained models, tables show the mean over the three seeds, ± their standard deviation. "3 of 3 seeds" means that the interval excluded zero in all three runs. The three runs share the same queries, so this shows that a result does not depend on the training seed; it is not three independent confirmations.
+The score is recall at 10 (R@10): the share of queries for which a photo from the right hotel appears in the top ten results. R@1 and R@100 are defined the same way. The Hotels-50K paper reports the same measure as "top-K accuracy". Differences come with a 95% interval from a paired bootstrap over the same queries, and an interval that excludes zero is unlikely to be chance. For trained models, tables show the mean over the three seeds, ± their standard deviation. "3 of 3 seeds" means that the interval excluded zero in all three runs. The three runs share the same queries, so this shows that a result does not depend on the training seed; it is not three independent confirmations.
 
 #### Choosing the color of the hidden region
 
-What color should the hidden region be before the photo is encoded? A test without any training settled this. Painting it with the photo's own **mean color** scores 2.1 points [+0.7, +3.6] above white on the frozen encoder at `high`. Black and a color that is rare in hotel photos score slightly below white. Mean color is therefore the main setting, and white and black were always scored alongside it, so that no method wins because of its fill color. The color was chosen on the same dev queries that are used for reporting, so the dev scores may be slightly too good. Dev-2 will use mean color on queries that played no part in the choice, but it will not compare the colors again.
+What color should the hidden region be before the photo is encoded? A test without any training settled this. Painting it with the photo's own **mean color** scores 2.1 points [+0.7, +3.6] above white on the frozen encoder at `high`. Black and a color that is rare in hotel photos score slightly below white. Mean color is therefore the main setting, and white and black were always scored alongside it, so that no method wins because of its fill color. The color was chosen on the same dev queries that are used for reporting, so the dev scores may be slightly too good. The final check used mean color on queries that played no part in the choice, but it did not compare the colors again.
 
 Painting a hidden region in a mean color is a known choice: Hide-and-Seek (Singh and Lee, ICCV 2017, [arXiv 1704.04232](https://arxiv.org/abs/1704.04232)) and Random Erasing use the mean of the whole dataset, while we use the photo's own.
 
@@ -164,7 +166,7 @@ So we first ran a set of tests that need no training. Each one takes the three f
 1. **[Perfect guess](#a-perfect-guess-would-be-worth-4-points).** If the true features of the hidden patches are inserted, how much is there to win?
 2. **[Mask-aware pooling and visible-token encoding](#mask-aware-pooling-and-visible-token-encoding-do-not-help-the-occlusion-trained-encoder).** Do the two mask methods of Experiment 1 help this encoder too?
 3. **[Choosing when to fill](#no-signal-we-tried-tells-us-when-a-fill-will-help).** Can we tell in advance which queries a FLUX fill will help?
-4. **[Adding the fill](#adding-a-fill-works-better-than-replacing-the-photo-with-it).** Is it better to add the vector of a fill to that of the mean-mask query than to replace one with the other? Two follow-ups ask whether [cheap inpainters](#cheap-inpainters-do-not-give-the-same-gain) give the same gain, and [where in the photo](#the-gain-seems-to-come-from-what-the-fill-paints-into-the-hidden-region) the gain comes from.
+4. **[Adding the fill](#adding-a-flux-fill-to-the-mean-mask-query-gains-about-2-points).** Is it better to add the vector of a fill to that of the mean-mask query than to replace one with the other? Two follow-ups ask whether [cheap inpainters](#cheap-inpainters-do-not-give-the-same-gain) give the same gain, and [where in the photo](#the-gain-seems-to-come-from-what-the-fill-paints-into-the-hidden-region) the gain comes from.
 5. **[Comparing patches](#comparing-patches-helps-but-not-because-of-the-occlusion).** Does it help to compare the best 100 results with the query again, patch by patch? The same section tests averaging the query with its top results.
 
 The settings were fixed before each test ran. As a safety check, each script first had to score queries with known results again, and it stopped unless every one of them got the same rank as before. This catches mistakes in how the photos, the encoders and the gallery are loaded, but not mistakes in the part that is new.
@@ -214,7 +216,9 @@ We tested eight signals that are available without knowing the answer, such as h
 
 Some of them do predict whether a query will succeed at all (0.76 to 0.80), but not whether filling it helps.
 
-#### Adding a fill works better than replacing the photo with it
+We also tried five rules, fixed beforehand, that use such signals to choose between the two vectors for each query, or to decide how much the fill counts. The best of them gains 1.2 points at `high`, less than simply adding the fills, as the next section shows.
+
+#### Adding a FLUX fill to the mean-mask query gains about 2 points
 
 Choosing between the two vectors gains little, but using both works. We add the vector of the mean-mask query to the vector of the filled query and search once with the sum. Adding instead of replacing is not our idea: MoDE ([arXiv 2505.04306](https://arxiv.org/abs/2505.04306)) keeps the occluded face next to its repainted versions, and DAR ([arXiv 2501.15379](https://arxiv.org/abs/2501.15379)) adds the vectors of generated images to a text query.
 
@@ -233,13 +237,15 @@ The results:
 | Five FLUX fills averaged, replacing the mean-mask query | 44.0 | +1.7 | 2 of 3 |
 | **Mean-mask query + one FLUX fill** | **44.0** | **+1.7** | 3 of 3 |
 | **Mean-mask query + five FLUX fills** | **44.6** | **+2.4** | 3 of 3 |
-| Mean-mask query + a cheap fill (flat colors, noise or a mirrored copy) | 42.0 to 42.3 | −0.3 to +0.1 | 0 of 3 |
+| Mean-mask query + a control fill (flat colors, noise or a mirrored copy) | 42.0 to 42.3 | −0.3 to +0.1 | 0 of 3 |
 
-The sum with five fills recovers 2.4 of the 4.0 points available. The cheap fills are a control: if simply averaging any two versions of the photo helped, they would gain too, and they do not. FLUX contributes something the encoder lacks.
+The sum with five fills recovers 2.4 of the 4.0 points available. The control fills test one thing: if simply averaging any two versions of the photo helped, they would gain too, and they do not. FLUX contributes something the encoder lacks.
 
-The advantage of adding over replacing is clear only when all levels are taken together. Compared directly with the fill alone at `high`, the sum is +1.2 with one fill (1 of 3 seeds) and +0.6 with five (0 of 3). Pooled over the three levels, with one fill, it is +0.6 (3 of 3).
+The advantage of adding over replacing is clear only when all levels are taken together. Compared directly with the fill alone at `high`, the sum is +1.2 with one fill (1 of 3 seeds) and +0.6 with five (0 of 3). Pooled over the three levels, with one fill, it is +0.7 (3 of 3).
 
-The sum is also the safer choice. With one fill it helps 30 queries and harms 13, against 40 and 34 when the fill replaces the photo. The cost is the FLUX fill itself, 6.5 to 6.8 seconds each.
+**This advantage did not appear again on the new queries of the [final check](#results-on-the-new-queries).** There the sum and the fill alone are level, both at `high` (48.2 against 48.1) and pooled over the levels (−0.1 [−0.6, +0.4]). What did hold there is the gain of the sum over the mean-mask query. Whether adding beats replacing is therefore open.
+
+The sum is also the safer choice. With one fill it helps 30 queries and harms 13, against 40 and 34 when the fill replaces the photo. On the new queries it again harms fewer (9 against 20), but it also helps fewer (27 against 36). The cost is the FLUX fill itself, 6.5 to 6.8 seconds each.
 
 **The gain grows with the occlusion level:**
 
@@ -260,11 +266,11 @@ A FLUX fill takes about 6.5 seconds on an A100, a large data-center GPU. If a ch
 | Mean-mask query | 42.2 | | |
 | Telea fill, replacing the mean-mask query | 39.5 | −2.7 | 3 of 3 |
 | LaMa fill, replacing the mean-mask query | 39.4 | −2.8 | 3 of 3 |
-| Mean-mask query + Telea fill | 42.0 | −0.1 | 0 of 3 |
-| Mean-mask query + LaMa fill | 42.5 | +0.3 | 0 of 3 |
-| **Mean-mask query + one FLUX fill** | **44.0** | **+1.8** | 3 of 3 |
+| Mean-mask query + Telea fill | 42.1 | −0.2 | 0 of 3 |
+| Mean-mask query + LaMa fill | 42.5 | +0.2 | 0 of 3 |
+| **Mean-mask query + one FLUX fill** | **44.0** | **+1.7** | 3 of 3 |
 
-_The FLUX row was measured again next to the others, on an RTX A4000. That is why it says +1.8 here and +1.7 above, see [Which GPU the numbers come from](#which-gpu-the-numbers-come-from)._
+_Measured on an A100. The FLUX row was measured again next to the others._
 
 - **On the occlusion-trained encoder, only the FLUX sum gains.** Used alone, the cheap fills are worse than leaving the hidden region one flat color. Added to the mean-mask query, they change nothing that we could detect. The interval of each run is about ±1 point, so a smaller gain could be hidden.
 - **At `medium` the picture is similar.** At R@10 no sum gains clearly (FLUX +0.6, 1 of 3 seeds). At R@1 the FLUX sum gains 1.6 points (3 of 3), against −0.1 for Telea and +0.4 for LaMa (0 of 3 each).
@@ -272,7 +278,7 @@ _The FLUX row was measured again next to the others, on an RTX A4000. That is wh
 
 Searching Hotels-50K with a Telea fill is a re-test: Black et al. (WACV 2020 and IJCV 2021) did it under the name "Fast Marching", and on their encoders, which were not trained with occlusion masks, it scored above the occluded query. On our frozen encoder it is level with the mean-mask query at `high` (−0.4 [−2.3, +1.4]). We did not find the sum with a Telea or LaMa fill in earlier work, but the sum itself is not our idea (see [How this compares with earlier work](#how-this-compares-with-earlier-work)).
 
-Because the cheap fills showed no gain, neither is among the main claims of the [final check](#the-final-check-one-scoring-on-new-queries). LaMa is scored there once more as a secondary comparison, and Telea is left out.
+Because the cheap fills showed no gain, neither is among the main claims of the [final check](#the-final-check-one-scoring-on-new-queries). LaMa was scored there once more as a secondary comparison, with the same outcome, and Telea was left out.
 
 #### The gain seems to come from what the fill paints into the hidden region
 
@@ -282,7 +288,7 @@ This way of splitting a score is not ours. It is the region decomposition of Sty
 
 We ran two tests with this. The first gives the filled patches less weight in the average of the filled query. The second asks which patches of the fill the sum needs. The encoder still processes the whole filled photo, but only some of its 196 patch outputs are averaged before the result is added to the mean-mask query:
 
-- **The whole fill** averages all 196. This is the [sum used so far](#adding-a-fill-works-better-than-replacing-the-photo-with-it).
+- **The whole fill** averages all 196. This is the [sum used so far](#adding-a-flux-fill-to-the-mean-mask-query-gains-about-2-points).
 - **Its filled patches only** averages the patches that contain painted pixels, about 103 at `high`. This is the part that the mean-mask query does not have.
 - **Its visible patches only** averages the other 93, which show the same real pixels as in the mean-mask query.
 
@@ -290,21 +296,27 @@ We ran two tests with this. The first gives the filled patches less weight in th
 
 _The second test. The room is drawn, the scores are real._
 
+**The visible patches have the same pixels in both photos, but not the same outputs.** Take the patch in the top left corner. The encoder never handles it alone: in each of the 12 blocks, it reads all the other patches. In the mean-mask query some of those are a flat color, and in the filled query they show what FLUX painted. On the occlusion-trained encoder, the outputs of such a patch in the two photos therefore drift apart: by 0% before the first block, 4% after it, 18% after block 6 and 41% at the end. They still stay close, with a similarity of 0.90, against 0.47 for two different visible patches of the same photo.
+
+_Measured on 100 dev queries at `high`. The three seeds agree. The percentages are the length of the difference between the two outputs, relative to the output in the mean-mask query. About 4% of the visible patches are left out, because their pixels differ slightly._
+
+Averaging in the visible patches of the fill therefore mostly repeats what the mean-mask query already has. That gives the painted patches less weight, but the table below shows no loss from it.
+
 Both tests together:
 
 | Dev `high` | R@10 | Gain | Seeds |
 | --- | --- | --- | --- |
 | Mean-mask query | 42.2 | | |
-| FLUX fill alone, filled patches weighted 0 / 0.25 / 0.5 / 0.75 | 42.3 / 43.0 / 43.3 / 43.0 | +0.1 / +0.8 / +1.1 / +0.8 | 0 / 0 / 1 / 0 of 3 |
+| FLUX fill alone, filled patches weighted 0 / 0.25 / 0.5 / 0.75 | 42.3 / 42.9 / 43.3 / 43.0 | +0.1 / +0.7 / +1.0 / +0.8 | 0 of 3 each |
 | FLUX fill alone, all patches weighted 1 | 42.8 | +0.6 | 0 of 3 |
-| Mean-mask query + visible patches of the fill | 43.2 | +1.1 | 1 of 3 |
+| Mean-mask query + visible patches of the fill | 43.2 | +1.0 | 1 of 3 |
 | **Mean-mask query + filled patches of the fill** | **44.1** | **+1.9** | 3 of 3 |
-| **Mean-mask query + the whole fill** | **44.0** | **+1.8** | 3 of 3 |
+| **Mean-mask query + the whole fill** | **44.0** | **+1.7** | 3 of 3 |
 
-_Measured on an RTX A4000, with one FLUX fill per query._
+_Measured on an A100, with one FLUX fill per query._
 
 - **Turning the filled patches down does not replace the sum.** No weight gives a gain that holds across the seeds.
-- **The filled patches alone bring as much as the whole fill.** The difference of 0.1 points is a tie (0 of 3 seeds), so leaving out the visible patches of the fill costs nothing we could detect. The gain therefore seems to come from the content that FLUX puts in the hidden region, which fits the finding that cheap inpainters do not give it. This is not proven. The sum with only the visible patches is 0.7 points below the full sum, but clearly so in only 1 of 3 seeds. At `medium`, neither half gains clearly (0 of 3 each). The halves are also not fully separate, because attention lets each patch read all the others.
+- **The filled patches alone bring as much as the whole fill.** The difference of 0.2 points is a tie (0 of 3 seeds), so leaving out the visible patches of the fill costs nothing we could detect. The gain therefore seems to come from the content that FLUX puts in the hidden region, which fits the finding that cheap inpainters do not give it. This is not proven. The sum with only the visible patches is 0.7 points below the full sum, but clearly so in only 1 of 3 seeds. At `medium`, neither half gains clearly (0 of 3 each). The halves are also not fully separate, because attention lets each patch read all the others.
 - **Painted patches count as much as real ones.** They supply about 52% of the score of the top match at `high` and 32% at `medium`, almost exactly their share of the area (a ratio of about 0.99). This holds for the frozen and the occlusion-trained encoders alike.
 - **That share does not tell us when to trust a fill.** As a signal for whether the fill ranks the right hotel higher at `high`, it is a coin flip on the occlusion-trained encoders (0.50, on the scale where 0.5 is chance), like the eight signals above. On the frozen encoder it reaches 0.60, about what the size of the hidden region alone gives (0.58).
 
@@ -325,6 +337,8 @@ Another way to use more of the photo is **re-ranking**: take the 100 best result
 
 Re-ranking gains about as much on clean queries as on occluded ones (+1.8 against +1.6 in its best setting), so it improves search in general rather than repairing the occlusion. It also needs the patch features of every gallery photo, about 7.4 GB here. Combined with the sum it reaches +2.5 at `high` and +2.0 at `medium` (3 of 3 seeds each). At `high` the two overlap, since their separate gains would add up to +3.3. At `medium` they do not (+1.6 added up, +2.0 together).
 
+On the new queries of the [final check](#results-on-the-new-queries), the combination held at `high` (+3.5) but not at `medium` (+0.9, 1 of 3 seeds).
+
 A related trick, **query expansion**, averages the query with its top results and searches again. It hurts by 2.8 to 5.6 points. The first result is right for only 28% of queries, so the average mostly pulls in wrong hotels.
 
 #### What Part 2 says
@@ -333,29 +347,71 @@ A related trick, **query expansion**, averages the query with its top results an
 
 ## Side check: is the layer before the last one better for search?
 
-This check is not about occlusion. It asks whether the encoder's vector is taken from the right place. The averaged patch outputs are 768 numbers, and a final linear layer turns them into the 512 numbers we search with. Vo and Hays (WACV 2019, [arXiv 1803.03310](https://arxiv.org/abs/1803.03310)) proposed searching with features from before that last layer. Liu, Xuan, Zhang, Stylianou and Pless (ICML 2019 workshop, [arXiv 1909.07464](https://arxiv.org/abs/1909.07464)) compared the two layers and cite Vo and Hays. We re-tested the idea on our frozen encoder, and **the outcome is the opposite: the earlier layer is worse.**
+This check is not about occlusion. It asks whether the encoder's vector is taken from the right place. The averaged patch outputs are 768 numbers, and a final linear layer turns them into the 512 numbers we search with. Vo and Hays (WACV 2019, [arXiv 1803.03310](https://arxiv.org/abs/1803.03310)) proposed searching with features from before that last layer. Liu, Xuan, Zhang, Stylianou and Pless (ICML 2019 workshop, [arXiv 1909.07464](https://arxiv.org/abs/1909.07464)) compared the two layers and cite Vo and Hays.
+
+Their reason is overfitting. The last layer is closest to the training loss, so it can fit the training classes too tightly and then do worse on new ones. Liu et al. show this on car photos. With one of their training methods (semi-hard negatives), the last layer scores higher on the car types seen in training (R@1 94.3 against 91.9), but much lower on new car types (60.6 against 80.2).
+
+We re-tested the idea on our frozen encoder, and **the outcome is the opposite: the earlier layer is worse.**
 
 | Frozen encoder, R@10 | Dev `medium`: 512 numbers | 768 numbers | Difference | Dev `high`: 512 numbers | 768 numbers | Difference |
 | --- | --- | --- | --- | --- | --- | --- |
-| Clean query | 43.9 | 39.4 | −4.5 [−6.2, −2.8] | 44.5 | 39.8 | −4.7 [−6.5, −2.9] |
-| Mean-mask query | 41.3 | 37.5 | −3.8 [−5.6, −2.0] | 36.1 | 33.4 | −2.7 [−4.8, −0.7] |
-| FLUX-filled query | 42.4 | 38.8 | −3.6 [−5.3, −2.0] | 40.9 | 37.8 | −3.1 [−4.9, −1.4] |
+| Clean query | 43.9 | 39.4 | −4.5 [−6.2, −2.8] | 44.5 | 39.9 | −4.6 [−6.4, −2.9] |
+| Mean-mask query | 41.3 | 37.3 | −4.0 [−5.8, −2.2] | 36.1 | 33.5 | −2.6 [−4.7, −0.6] |
+| FLUX-filled query | 42.4 | 38.7 | −3.7 [−5.4, −2.1] | 40.8 | 37.8 | −3.0 [−4.7, −1.3] |
 
-_Measured on an RTX A4000._
+_Measured on an A100._
 
-This changes the gallery, which this project otherwise avoids: its photos have to be encoded again to get their 768 numbers. Encoding them again does not explain the loss, because the new 512-number vectors are identical to the stored ones, bit for bit.
+At R@1, the measure used in both papers, the earlier layer is clearly worse in five of the six comparisons, by 2.1 to 4.7 points. The sixth, the mean-mask query at `high`, is a tie (−0.1 [−1.6, +1.5]).
+
+The test is fair on the main point. The papers' claim is about new classes, and none of the dev or gallery hotels were among the hotels that the frozen encoder was trained on.
+
+This changes the gallery, which this project otherwise avoids: its photos have to be encoded again to get their 768 numbers. Encoding them again does not explain the loss. On an A100 the new 512-number vectors are almost the same as the stored ones (a similarity of at least 0.99997), and searching with them changes the number of hits by at most one query in any row. On an RTX A4000 they were identical to the stored ones, bit for bit.
 
 The three `occl-mixed` encoders also do worse with the earlier layer, in all 18 comparisons, but they are not a clean test. Occlusion training also changed their final layer, so their 768 numbers are no longer lined up with those of the gallery, which come from the frozen encoder.
 
-The check does not say why the published advantage does not carry over. It covers one encoder and one split.
+The check does not say why the published advantage does not carry over. We see three possible reasons, and have tested none of them:
+
+- **Much more training data.** The car dataset has 98 training classes, while the frozen encoder was trained on about 23,000 hotels and 195,000 photos. Vo and Hays themselves guess that the problem shrinks when the training set is larger. We find this reason the most likely.
+- **A different kind of network.** Both papers used convolutional networks, and ours is a Vision Transformer.
+- **How the frozen encoder was picked.** Its best checkpoint was chosen by the score of its 512 numbers on held-out hotels, which slightly favors the last layer.
+
+The check covers one encoder and one split.
+
+## Side check: does it matter if the hidden area is split into several regions?
+
+Almost every dev query (95.8% at `medium`, 96.6% at `high`) has one connected hidden region, but an investigator may hide two or three things in one photo. This check asks whether the encoders cope when the same hidden area is split into several separate regions. It needs no training and no fills, and it was run on the dev split after the final check.
+
+**How the queries were made.** For each dev query we took its own silhouette, made 1, 2 or 3 copies, shrank the copies so that together they hide the same area as the original, and placed them at random, at least 16 pixels apart. The set with one copy was made the same way, so that the sets differ only in the number of regions. A query is used only if all of its sets could be made. At `medium` that leaves 964 of the 1,000 queries. At `high` only 288 have room for three copies, and they are easier queries than the rest: with their original occlusion masks they reach 48.6, against 39.7 for the other 712. Some silhouettes are in two parts themselves (39 of the 964 at `medium`, 7 of the 288 at `high`); leaving these queries out does not change the outcome.
+
+**What was fixed beforehand.** Splitting "changes the result" only if all three `occl-mixed` seeds move in the same direction, each with a 95% interval that excludes zero, at R@10 and compared with the set that has one region.
+
+| Level | Regions | Queries | Patches touched | R@10 | Change against one region | Seeds |
+| --- | --- | --- | --- | --- | --- | --- |
+| `medium` | 1 | 964 | 32.3% | 43.6 | | |
+| `medium` | 2 | 964 | 36.6% | 43.9 | +0.2 [−1.0, +1.5] | 0 of 3 |
+| `medium` | 3 | 964 | 39.7% | 44.2 | +0.5 [−0.9, +1.9] | 0 of 3 |
+| `high` | 1 | 288 | 42.9% | 48.0 | | |
+| `high` | 3 | 288 | 51.1% | 45.8 | −2.2 [−4.9, +0.5] | 0 of 3 |
+
+_R@10 and the change are means over the three `occl-mixed` seeds. "Patches touched" is the share of the encoder's 196 patches that contain any hidden pixel. The hidden area is the same within a level: 21.9% of what the encoder sees at `medium` and 30.3% at `high`._
+
+- **At `medium`, splitting makes no detectable difference,** and a loss of more than about 1 point is unlikely.
+- **At `high`, the check is inconclusive.** All three seeds lean down (−1.7, −2.8 and −2.1), none of them clearly, and with 288 queries a loss of up to 5 points cannot be ruled out. R@1 and R@100 do not lean the same way (+0.5 and +2.4).
+- **Two things change together.** The same area in more regions touches more patches, so the check could not tell which of the two a drop came from.
+- **Moving the silhouette alone changes nothing we can detect:** −0.4 [−1.7, +0.9] at `medium` and −0.6 [−2.9, +1.7] at `high`, compared with the original occlusion masks.
+- The frozen encoder and the encoders trained on other shapes show the same picture: no interval excludes zero.
+
+Fills were to be added only if splitting changed the result, so none were made. We had left out two regions at `high` because we expected two large shapes to fit apart only rarely. That was wrong: a separate count, not made by the scripts listed below, found room for two copies in 468 queries, against 288 for three.
+
+Black et al. (WACV 2020 and IJCV 2021) tested several scattered rectangles on Places2. The IJCV 2021 paper says that the size, shape and distribution of the hidden region play a role. It bases this on how the inpainters rank on scattered rectangles (Places2) and on person shapes (Hotels-50K), two tests that also differ in dataset and measure. We know of no study that varies the number of regions while the hidden area stays the same, but we have not searched for one systematically.
 
 ## The final check: one scoring on new queries
 
-_Not scored yet. This section says what will be compared, and what would count as a failure, before any result exists._
+_The [results](#results-on-the-new-queries) are at the end of this section._
 
 All of Part 2 was measured on the same 1,000 dev queries, which we have looked at many times. With so many comparisons, some of the gains may be luck. **Dev-2** is the check on that: 838 queries, one per hotel, from hotels that are not in dev, the held-out hotels, the test queries or the training photos. They search the same gallery, and their occlusion masks are about as large as on dev (a median of 1.0%, 14.4% and 26.6% of the photo).
 
-Dev-2 is scored **once**. The comparisons and the rule for each were written down first, so that we cannot pick the ones that happen to work.
+Dev-2 was scored **once**, on December 22, 2026. The comparisons and the rule for each were written down before any result existed, so that we could not pick the ones that happened to work.
 
 ### What has to hold
 
@@ -370,27 +426,81 @@ Dev-2 is scored **once**. The comparisons and the rule for each were written dow
 
 _Claims 1, 3, 4 and 5 use the three `occl-mixed` encoders. A seed gains if its 95% interval lies above zero. The last column is explained below._
 
-A claim that misses its rule is reported as **not confirmed**, together with its numbers. That does not prove the effect is absent, because a real effect can miss these rules too. The last column shows how easily. It assumes that the dev results are exactly right, draws 838 queries at random from the dev queries 10,000 times, and counts how often each rule holds. For example, claim 3 passes in only 43% of the draws: missing it would say little about whether the gain is real. Claims 4 and 5 pass in about three of four draws or more, so a miss there would mean more, but still not much on its own.
+A claim that misses its rule is reported as **not confirmed**, together with its numbers. That does not prove the effect is absent, because a real effect can miss these rules too. The last column shows how easily. It assumes that the dev results are exactly right, draws 838 queries at random from the dev queries 10,000 times, and counts how often each rule holds. For example, claim 3 passes in only 43% of the draws: missing it would say little about whether the gain is real. Claims 4 and 5 pass in about three of four draws or more, so a miss there means more, but still not much on its own.
 
 These chances are probably a little too high, because gains that were picked for looking good on dev tend to be smaller on new queries. They were computed on December 22 at 8:24 in the morning, before dev-2 was scored, and they change nothing in the rules.
 
-Some rows are scored only for reference and have no rule: the clean queries, the FLUX fill alone, LaMa alone and added to the mean-mask query, and re-ranking without a fill. The last one was added on December 22, before any score existed. It shows how much of claim 5 comes from the re-ranking alone.
+Some rows were scored only for reference and have no rule: the clean queries, the FLUX fill alone, LaMa alone and added to the mean-mask query, and re-ranking without a fill. The last one was added on December 22, before any score existed. It shows how much of claim 5 comes from the re-ranking alone.
 
 ### Making the fills on smaller GPUs
 
-Dev-2 needs 5,866 FLUX fills: one per query at each of the three levels, and four more per query at `high`. The A100s were in use, so the fills are being made on four RTX A4000s. FLUX does not fit on one of these 16 GB cards with our settings, so its transformer is split across two. No setting of the inpainter changes.
+Dev-2 needed 5,866 FLUX fills: one per query at each of the three levels, and four more per query at `high`. The A100s were in use, so the fills were made on four RTX A4000s. FLUX does not fit on one of these 16 GB cards with our settings, so its transformer was split across two. No setting of the inpainter was changed.
 
 We compared both kinds of fill on six dev queries. They are almost the same, but not identical: inside the hidden region, the pixels differ by 0.47 on average, on a scale of 0 to 255. Two fills made with different random seeds differ by 7.5.
 
 ### Safeguards before the scoring
 
-1. **Remake 24 random fills.** Each pair of cards makes two fills at a time, which could in principle spoil one without an error message. The 24 are made again one at a time and must match the originals byte for byte. This would catch a fault that affects many fills (more than about 12% of them), not a rare one.
-2. **Score dev again with the final script.** It must give exactly the same ranks as before wherever ranks from the same GPU type exist. Where they do not, the scoring is called off if one of the claims above moves by more than 0.2 points on dev.
+1. **Remake 24 random fills.** Each pair of cards made two fills at a time, which could in principle have spoiled one without an error message. The 24 were made again one at a time and had to match the originals byte for byte. This can catch a fault that affects many fills (more than about 12% of them), not a rare one.
+2. **Score dev again with the final script.** It had to give exactly the same ranks as before wherever ranks from the same GPU type existed. Where they did not, the scoring would have been called off if one of the claims above had moved by more than 0.2 points on dev.
 3. **Score dev-2.** The script refuses to run if the code has changed since step 2 or if any input is missing, and it refuses to score a second time.
+
+All three passed. The 24 remade fills matched the originals byte for byte. On dev, the final script gave exactly the saved ranks in all 163 comparisons that had ranks from the same GPU type, an A100. Only the LaMa rows had none, and they stayed within 0.07 points of their numbers from the RTX A4000. No input was missing.
+
+### Results on the new queries
+
+Dev-2 was scored on December 22, 2026, on an A100. **Six of the seven comparisons held. The one that did not is re-ranking on top of the sum at `medium`.**
+
+| | Claim, measured in R@10 | Dev | Dev-2 | Dev-2, each seed | By the rule | Averaged over the seeds |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | The occlusion-trained encoder beats the frozen one, at `high` | +6.1 | **+8.0** | +7.9, +8.1, +8.0 | Holds (3 of 3) | +8.0 [+6.0, +10.1] |
+| 2a | Varied shapes and people only make no visible difference, at `high` | 42.2 and 42.0 | 46.1 and 46.6 | 45.9 to 46.2 and 46.2 to 46.9 | Holds, the ranges share one value | |
+| 2b | Rectangles are worse than both, at `high` | 41.4 | 45.2 | 45.0 to 45.5 | Holds | |
+| 3 | Mean-mask query + one FLUX fill, at `high` | +1.7 | **+2.1** | +2.1, +1.9, +2.3 | Holds (3 of 3) | +2.1 [+0.9, +3.4] |
+| 4 | Mean-mask query + five FLUX fills, at `high` | +2.4 | **+2.4** | +2.4, +2.5, +2.3 | Holds (3 of 3) | +2.4 [+1.2, +3.6] |
+| 5 | Mean-mask query + one FLUX fill + re-ranking, at `high` | +2.5 | **+3.5** | +3.9, +3.3, +3.2 | Holds (3 of 3) | +3.5 [+2.1, +5.0] |
+| 5 | The same at `medium` | +2.0 | +0.9 | +1.0, +1.3, +0.5 | **Not confirmed** (1 of 3) | +0.9 [−0.04, +1.9] |
+
+_The last column is a second reading that was also fixed before the scoring: the gain averaged over the three seeds, with one 95% interval. It supports a claim if the whole interval lies above zero. The column before it is the rule that decides._
+
+- **The occlusion-trained encoder and the sums with FLUX fills held.** Claims 1, 3, 4 and 5 at `high` passed with all three seeds, and each gain is at least as large as on dev. Claims 2b and 3 were the two most likely to miss by chance, and both held.
+- **Re-ranking on top of the sum is not confirmed at `medium`.** It gains 0.9 points, with one seed of three, and the averaged interval just includes zero. At R@1 the same comparison gains 3.2 points with all three seeds, but R@10 was the measure fixed beforehand, so the claim counts as not confirmed. Re-ranking without any fill shows the same pattern: +1.6 at `high` (3 of 3) and +0.2 at `medium` (0 of 3) at R@10, but +2.1 at `medium` at R@1 (3 of 3). At `medium`, then, re-ranking moved right hotels to the very top without bringing more of them into the first ten.
+- **The training shapes kept their order, but only just.** Claim 2a held by the smallest possible margin: the two seed ranges share a single value, and people-only training is now slightly ahead of varied shapes, the reverse of dev. As on dev, this shows no difference between the two, which is not the same as showing that they are equal. Rectangles were lowest again: their best seed is 4 queries, of 838, below the worst seed of the other two.
+
+**The rows without a rule** are these, at `high`:
+
+| Query, dev-2 `high`, R@10 | Frozen encoder | Occlusion-trained encoder |
+| --- | --- | --- |
+| Mean-mask query | 38.1 | 46.1 |
+| LaMa fill alone | 40.9 | 43.8 |
+| Mean-mask query + LaMa fill | 42.1 | 46.0 |
+| One FLUX fill alone | 45.6 | 48.1 |
+| Mean-mask query + one FLUX fill | 45.5 | 48.2 |
+| Mean-mask query + five FLUX fills | 46.5 | 48.4 |
+| Mean-mask query + re-ranking | 43.9 | 47.6 |
+| Mean-mask query + one FLUX fill + re-ranking | 47.1 | 49.6 |
+| Clean query | 50.6 | 51.8 |
+
+_The occlusion-trained column is the mean of the three `occl-mixed` seeds._
+
+- **Occlusion training alone is again level with FLUX on the frozen encoder** (46.1 against 45.5 and 45.6), as in Experiment 2. This comparison has no test here.
+- **There is more room than on dev.** The clean query is 5.7 points above the mean-mask query on the occlusion-trained encoder, against 4.0 on dev. The sum with five fills recovers 2.4 of them.
+- **LaMa again gives the occlusion-trained encoder nothing:** −0.1 at `high`, and +0.6 at `medium` with one seed of three. On the frozen encoder its sum gains 4.1 points, against 7.4 for FLUX.
+- **The gain of the sum again grows with the level:** +0.1 at `low`, +0.8 at `medium` (1 of 3 seeds) and +2.1 at `high`.
+- **The sum did not beat the fill alone this time.** At `high` they are level, 48.2 against 48.1, where the sum led by 1.2 on dev. Pooled over the three levels, the difference is +0.7 [+0.2, +1.1] on dev and −0.1 [−0.6, +0.4] on dev-2. We made this comparison only after seeing the scores, so it describes dev-2 and tests nothing. What the final check confirms is that the sum beats the mean-mask query. Whether [adding beats replacing](#adding-a-flux-fill-to-the-mean-mask-query-gains-about-2-points) is open again.
+
+The second reading and the comparison with the fill alone come from [`second_reading_dev2.py`](second_reading_dev2.py). It reads the saved ranks and scores nothing again. Dev-2 has now been looked at, so anything further read from it is a description and no longer a fresh check.
+
+## What this decided
+
+- **Occlusion training is the method to build on, and the training shape matters little.** It needs no inpainter at search time, and its gain held on the new queries. Only rectangles are slightly behind.
+- **The 12 planned runs of feature-space inpainting stay parked.** On dev at `high` there was too little room for them, for the reasons given at the end of [Part 2](#what-part-2-says). The new queries left more room, 5.7 points, of which the sum with five FLUX fills got 2.4.
+- **On the occlusion-trained encoder, a fill can still add about 2 points at `high`, but of the inpainters we tried only FLUX does.** On the frozen encoder, cheap fills gain too when they are added to the mean-mask query, but less than FLUX. FLUX is a very large model, with about 12 billion parameters. Experiment 4 therefore asks whether a fill from a much smaller model, trained for one fixed encoder, can gain as much as a FLUX fill. The idea is from GitHub user abby621. Experiment 4 starts with the frozen encoder, where a fill has more to win: at dev `high`, the occlusion mask costs that encoder 8.4 points, against 4.0 for the occlusion-trained one. The plan and the first results are in [`notes/specs/stage4.md`](../../notes/specs/stage4.md).
+
+This closes Experiment 3. Its results will be written up as an update of Black et al. (IJCV 2021).
 
 ## How this compares with earlier work
 
-We searched the literature for each finding before reporting it. Almost all of them have precedents, so they are best read as re-tests in a new setting: hotel photos, a gallery that stays fixed, a 2025 encoder and a 2024 inpainter. The full search is in the [prior-work note](../../notes/literature/stage3-fill-fusion-prior-work.md).
+We searched the literature for the main findings before reporting them. The side check on several hidden regions was not searched systematically. Almost all of them have precedents, so they are best read as re-tests in a new setting: hotel photos, a gallery that stays fixed, a 2025 encoder and a 2024 inpainter. The full search is in the [prior-work note](../../notes/literature/stage3-fill-fusion-prior-work.md).
 
 | Finding | Earlier work |
 | --- | --- |
@@ -399,7 +509,7 @@ We searched the literature for each finding before reporting it. Almost all of t
 | The training shape hardly matters | Black et al. (IJCV 2021), on Hotels-50K. Sárándi et al. (arXiv 1808.09316) found that it does matter in human pose estimation |
 | Filling the hidden region, then searching with the filled query | Black et al. (WACV 2020), on Hotels-50K; with Telea, also Black et al. (IJCV 2021) |
 | Occlusion training compared with inpainting | Black et al. (IJCV 2021), who found **inpainting ahead** |
-| Adding the fill instead of replacing the photo | MoDE (arXiv 2505.04306) for occluded faces; DAR (arXiv 2501.15379) for text queries |
+| Adding the fill instead of replacing the photo | MoDE (arXiv 2505.04306) for occluded faces; DAR (arXiv 2501.15379) for text queries. On hotel photos, Bhavanasi and Stylianou ([AIPR 2023](https://doi.org/10.1109/aipr60534.2023.10440661)) add up the class scores of several object crops of one occluded photo, without a fill |
 | Adding a Telea or LaMa fill to the photo's vector | Not found in our search. The sum itself has the precedents of the row above |
 | Several fills beat one | MoDE; Kachuee et al. (arXiv 1905.09340) |
 | No signal predicts when a fill helps | A similar negative result for generated images in text-to-image search (arXiv 2601.20391). Cronen-Townsend et al. asked the same question for text search, and also tried the overlap of result lists as a signal |
@@ -414,33 +524,23 @@ We searched the literature for each finding before reporting it. Almost all of t
 | Patch re-ranking of the top 100 | DeepFace-EMD (arXiv 2112.04016), which found it helps occluded faces more than clean ones, unlike here. The patch score is the MaxSim of ColBERT (SIGIR 2020, arXiv 2004.12832). Black and Souvenir (CVPR 2025 workshops) match parts of hotel photos with a learned model |
 | Searching with the layer before the last one | Vo and Hays (WACV 2019, arXiv 1803.03310), who proposed it; Liu, Xuan, Zhang, Stylianou and Pless (ICML 2019 workshop, arXiv 1909.07464), who compared the two layers. **Here it is worse** |
 
-We read the Hotels-50K paper, the AIPR 2015 and AIPR 2017 papers on TraffickCam, the two papers on inpainting by Black et al., the WACV 2019 paper and MoDE in full. We read most of the others only in part, and we know ColBERT, DINOv3, Telea's own paper and the two papers on the layer before the last one only from abstracts or index entries. A name in this table therefore means that the paper has the idea, not that it was the first. The note says how each one was read, except for Vo and Hays and Williford et al., which were added later. Of Williford et al. we read only part.
+We read the Hotels-50K paper, the AIPR 2015 and AIPR 2017 papers on TraffickCam, the AIPR 2023 paper on object crops, the two papers on inpainting by Black et al., the WACV 2019 paper and MoDE in full. We read most of the others only in part, among them the two papers on the layer before the last one, and we know ColBERT, DINOv3 and Telea's own paper only from abstracts or index entries. A name in this table therefore means that the paper has the idea, not that it was the first. The note says how each one was read, except for Vo and Hays and Williford et al., which were added later. Of Williford et al. we read only part.
 
 The comparison of occlusion training with inpainting is the one place where the main outcome differs on the same dataset. At `high`, Black et al. report a top-10 accuracy of .033 for the best inpainter against .028 for the best occlusion training, with .072 for clean queries. Here the two are about level. Their encoder (ResNet-18), inpainters (from around 2019), gallery (about a million photos, encoded again for each model) and test set all differ from ours, so we cannot say which change is responsible.
 
 ## What the results do not show
 
-- **There is no final confirmation yet.** Everything was measured on held-out hotels or the dev split. The [comparisons for dev-2](#what-has-to-hold) are fixed, but neither dev-2 nor the test queries have been scored.
+- **The final check is one look at 838 queries.** It covers only the [seven comparisons](#what-has-to-hold) fixed beforehand, of which it confirmed six. Everything else in Parts 1 and 2 was measured on held-out hotels or the dev split alone. Dev-2 has now been seen, so it cannot serve as a fresh check again, and the test queries have not been scored.
 - **No occlusion mask was drawn on the real website.** Whether the generated brush strokes and scribbles resemble what investigators draw is unknown. Stylianou et al. (AIPR 2017) show a few example censored images, each with one connected hidden region, mostly a thick rounded blob. The paper does not make clear who drew those, and we have not compared ours with them.
-- **TraffickCam's own inpainter was not tried.** The filled queries use FLUX, and in one test Telea and LaMa.
-- **The cheap inpainters were tried in one setting only.** They worked at the same image size as FLUX, not at the photo's own size, and only on the dev split.
+- **TraffickCam's own inpainter was not tried.** The filled queries use FLUX and, as cheap alternatives, Telea and LaMa.
+- **The cheap inpainters were tried in one setting only.** They worked at the same image size as FLUX, not at the photo's own size. Telea was scored on the dev split only.
 - **The split of the score rests on one FLUX fill per query,** on the dev split only, and on many comparisons without a correction for their number.
+- **Several hidden regions were tested in one way only:** copies of one silhouette, at least 16 pixels apart, on the dev split. At `high` the result is inconclusive, on 288 of the easier queries.
 - **The layer check covers one encoder and one split.** It does not contradict the published results on other encoders and datasets.
 - **The five-fill result exists only at `high`,** because five fills per query were made only for that level.
 - **Rows marked "best" are optimistic,** because the best setting was read off the same dev queries.
 - **The held-out photos are reused.** The outlines used for reporting are new, but the 500 photos are the same ones that picked the checkpoints. The dev split has no such overlap.
-- **Hiding portable objects remains an open question.** We also wanted to know whether portable objects such as luggage mislead the search. Two attempts to detect them automatically failed: one found items in only 27 of 1,000 photos and visibly missed others, and the other mostly flagged fixtures such as headboards. The idea is set aside until some photos are labeled by hand. Stylianou et al. (AIPR 2017) observed, from example results and without measuring it, that features from generic pretrained networks often seem to focus on "clutter" in the app photos, while those of their hotel-trained network do not.
-
-## Where the experiment stands
-
-Parts 1 and 2 are done, and so are the three tests that came last: the [cheap inpainters](#cheap-inpainters-do-not-give-the-same-gain), which showed no gain, the [split of the score](#the-gain-seems-to-come-from-what-the-fill-paints-into-the-hidden-region), and the [layer before the last one](#side-check-is-the-layer-before-the-last-one-better-for-search). The comparisons for the [final check](#the-final-check-one-scoring-on-new-queries) are fixed and its scoring script is written.
-
-What remains:
-
-1. **Finish the FLUX fills for dev-2.** On December 22 at 7:40 in the morning, 4,821 of 5,866 were done, including the first fill of every query at every level. The LaMa fills follow and take a few minutes.
-2. **Run the safeguards, then score dev-2 once.**
-3. **Rerun on an A100** the three last tests, which were measured on an RTX A4000.
-4. **Write up Experiment 3** as an update of Black et al. (IJCV 2021), with no further training.
+- **Hiding portable objects remains an open question.** We also wanted to know whether portable objects such as luggage mislead the search. Two attempts to detect them automatically failed: one found items in only 27 of 1,000 photos and visibly missed others, and the other mostly flagged fixtures such as headboards. Both used Grounding DINO, which Bhavanasi and Stylianou (AIPR 2023) had already used on hotel photos to find beds, lamps, artwork and other parts of the room. The idea is set aside until some photos are labeled by hand. Stylianou et al. (AIPR 2017) observed, from example results and without measuring it, that features from generic pretrained networks often seem to focus on "clutter" in the app photos, while those of their hotel-trained network do not.
 
 ## Reproducing the experiment
 
@@ -450,17 +550,29 @@ The plan and every decision are in [`notes/specs/stage3.md`](../../notes/specs/s
 
 Use the environment and data of [Experiment 2](../stage2/README.md#environment-and-data). Paths come from `data/paths.env` through [`local_paths.py`](../local_paths.py), and outputs go to `data/stage3/`.
 
-The commands use the project's own names for a few things. "Check-in A" was a review of the occlusion masks used in training before any training, "check-in C" is the scoring of Part 1, and Q34, Q40, Q42, Q43, Q47 and Q48 are the decisions behind the later tests. Q44 and Q49 to Q52 are the decisions behind the final check, and Q49 holds the exact definition of each claim.
+The scripts also read files that the commands of the first two experiments make:
+
+- from [Experiment 1](../stage1/README.md#commands), steps 1, 2, 4 and 5: the dev split, its queries and its FLUX fills in `data/dev/`, and the gallery vectors in `data/stage1/s1-03/`;
+- from [Experiment 2](../stage2/README.md#commands): the silhouette caches, the held-out gallery vectors, the `occl` checkpoint and the dev ranks in `data/stage2/dev_eval/`.
+
+Four more things are needed:
+
+- the Hotels-50K test photos, in the folder named by `H50K_TEST_DIR` in `data/paths.env`, for the dev-2 queries;
+- COCO 2017, for the object outlines. Only `annotations/instances_train2017.json` is read, from the folder named by `COCO_DIR` in `data/paths.env`;
+- LaMa, for the cheap fills: the `big-lama` checkpoint and an environment of its own, both in `data/third_party/lama/`. The versions are at the top of [`make_cheap_fills.py`](make_cheap_fills.py);
+- Grounding DINO and SAM, only for `precheck_portable.py`, which downloads them itself.
 
 ### Which GPU the numbers come from
 
-The encoders run in half precision (fp16), and the same script gives slightly different results on different GPU types. The Part 2 numbers come from an A100, except those of the cheap inpainters and of the split of the score, which come from an RTX A4000. So does the side check. When we ran the unchanged scripts on the A4000, only 97.0% to 98.8% of the queries got exactly the same rank as on the A100. The largest shift was 4 positions, and recall moved by at most 0.2 points.
+The encoders run in half precision (fp16), and the same script gives slightly different results on different GPU types. The numbers of Part 2 and of the two side checks come from an A100, except the comparison of the outputs of the visible patches, which ran on a CPU in full precision (fp32). Three tests were first measured on an RTX A4000 and then run again on an A100: the cheap inpainters, the split of the score and the layer check. No conclusion changed. No difference moved by more than 0.3 points. Two counts of seeds changed, both for R@10 at `high`. With the filled patches weighted 0.5, the gain over the mean-mask query went from 1 of 3 seeds to 0 of 3. With them weighted 0.75, the difference from weighting all patches 1, which no table here shows, went from 0 of 3 to 1 of 3. When we ran the unchanged scripts on the A4000, only 97.0% to 98.8% of the queries got exactly the same rank as on the A100. The largest shift was 4 positions, and recall moved by at most 0.2 points.
 
 This matters because the Part 2 scripts stop unless they reproduce earlier ranks exactly. On another GPU type, first make reference ranks on that same type, as in step 9 below. We first tried to allow small differences instead. That check failed on 4 of 26 known rows before any new row was seen, so we dropped it rather than loosen it.
 
-The FLUX fills of the dev queries come from A100s, and those of dev-2 from RTX A4000s. Dev-2 will be scored on whichever GPU type is free, once the script has passed its check on dev on that type.
+The FLUX fills of the dev queries come from A100s, and those of dev-2 from RTX A4000s. Dev-2 was scored on an A100, after the script had passed its check on dev on that GPU type.
 
 ### Commands
+
+The commands use the project's own names for a few things. "Check-in A" was a review of the training occlusion masks, done before any model was trained, and "check-in C" is the scoring of Part 1. Q34, Q40, Q42, Q43, Q47 and Q48 are the decisions behind the later tests, and Q53 is the one behind the check on several hidden regions. Q44 and Q49 to Q52 are the decisions behind the final check, and Q49 holds the exact definition of each claim.
 
 ```bash
 # 1. shape banks (CPU): COCO objects, VOC-A / VOC-B split, then the check-in A stats
@@ -498,7 +610,7 @@ python experiments/stage3/eval_shapes.py
 python experiments/stage3/probe_fill.py      # perfect guess at blocks 0 / 4 / 8 / 12; mask-aware pooling, visible-token encoding
 python experiments/stage3/probe_select.py    # when does a FLUX fill help: signals, AUROC, pre-set rules
 python experiments/stage3/probe_rerank.py    # patch-level re-ranking of the top 100; query expansion
-python experiments/stage3/probe_blend.py     # control: cheap fills, number of FLUX fills, weight curve (after probe_select)
+python experiments/stage3/probe_blend.py     # control fills, number of FLUX fills, weight curve (after probe_select)
 python experiments/stage3/probe_levels.py    # Q42: the mean-mask + fill sum at low / medium / high (after probe_blend)
 python experiments/stage3/probe_stack.py     # Q42: the sum together with patch re-ranking (after probe_rerank and probe_blend)
 
@@ -514,10 +626,19 @@ python experiments/stage3/probe_levels.py --limit 1000 --out a4000_reference/lev
 python experiments/stage3/probe_inpainters.py --ref-dir data/stage3/probes/a4000_reference --out inpainters_a4000
 
 # 10. where the match score comes from (Q47), and the layer before the last one (Q48): one GPU each.
-#     On any GPU but an A100, both need the reference ranks of step 9.
-#     probe_prehead always needs --ref-dir, and encodes the gallery again on its first run
-python experiments/stage3/probe_reliance.py --ref-dir data/stage3/probes/a4000_reference
+#     probe_prehead always needs --ref-dir. On an A100, first link the saved A100 results into one folder.
+#     It keeps one re-encoded gallery, and stops if that gallery was made on another GPU type
+mkdir -p data/stage3/probes/a100_reference
+ln -s ../../phase1_eval/phase1 data/stage3/probes/a100_reference/phase1
+ln -s ../levels data/stage3/probes/a100_reference/levels
+python experiments/stage3/probe_reliance.py
+python experiments/stage3/probe_prehead.py --ref-dir data/stage3/probes/a100_reference
+#     on any other GPU type, both need the reference ranks of step 9. --out keeps the A100 results from being
+#     overwritten. If the folder data/stage3/probes/prehead holds an A100 gallery, rename it first: probe_prehead
+#     then encodes the gallery again
+python experiments/stage3/probe_reliance.py --ref-dir data/stage3/probes/a4000_reference --out reliance_a4000
 python experiments/stage3/probe_prehead.py --ref-dir data/stage3/probes/a4000_reference
+python experiments/stage3/probe_same_pixels.py    # CPU, 1 to 3 minutes: same pixels, different outputs
 
 # 11. fills for the final check (Q44, Q49). `plan` shows what is left, and a stopped run resumes.
 #     On two A4000s this command takes about 21 s per FLUX fill. We ran two pairs, each with two lists of units
@@ -535,9 +656,19 @@ python experiments/stage3/check_flux_a4000.py compare
 # 12. the final check: remake 24 fills, check the inputs, validate on dev, then score dev-2 once
 CUDA_VISIBLE_DEVICES=0,1 FLUX_OFFLOAD=split2 python experiments/stage3/spotcheck_dev2_fills.py run
 python experiments/stage3/score_dev2.py --split dev2 --check-inputs    # computes no score
-python experiments/stage3/score_dev2.py --split dev                    # on an A4000, add --ref-dir data/stage3/probes/a4000_reference
+python experiments/stage3/score_dev2.py --split dev                    # on an A100
+#     on an A4000 instead, with the reference ranks of step 9. --out keeps the A100 ranks from being overwritten.
+#     Without A100 ranks, leave out --out: pass_chance_dev2 and second_reading_dev2 read the folder score_dev2/dev
+python experiments/stage3/score_dev2.py --split dev --ref-dir data/stage3/probes/a4000_reference --out dev_a4000
 python experiments/stage3/pass_chance_dev2.py                          # CPU, seconds: how often each rule would hold; run before the scoring
 python experiments/stage3/score_dev2.py --split dev2 --score-dev2-once
+python experiments/stage3/score_dev2.py --split dev2 --report          # prints the saved result again, scores nothing
+python experiments/stage3/second_reading_dev2.py                       # CPU, seconds: the gains averaged over the seeds, from the saved ranks
+
+# 13. several hidden regions (Q53): occlusion masks on the CPU (a few minutes), then scoring on an A100 (about 2 minutes).
+#     The scoring needs the dev ranks that score_dev2.py --split dev saves on an A100 (step 12)
+python experiments/stage3/make_several_holes.py --workers 24
+python experiments/stage3/eval_several_holes.py
 ```
 
 ## Files
@@ -554,21 +685,24 @@ python experiments/stage3/score_dev2.py --split dev2 --score-dev2-once
 | [`checkin_grid.py`](checkin_grid.py) | Part 1 | Draws example occlusion masks on training photos. They contain dataset photos: never commit or share them |
 | [`probe_fill.py`](probe_fill.py) | Part 2 | The perfect guess, mask-aware pooling and visible-token encoding |
 | [`probe_select.py`](probe_select.py) | Part 2 | Signals and rules for when a fill helps |
-| [`probe_blend.py`](probe_blend.py) | Part 2 | Adding fills to the mean-mask query, with the cheap-fill control |
+| [`probe_blend.py`](probe_blend.py) | Part 2 | Adding fills to the mean-mask query, with the control fills |
 | [`probe_levels.py`](probe_levels.py) | Part 2 | The sum at `low`, `medium` and `high` |
 | [`probe_rerank.py`](probe_rerank.py) | Part 2 | Patch re-ranking and query expansion |
 | [`probe_stack.py`](probe_stack.py) | Part 2 | The sum and re-ranking together |
-| `make_cheap_fills.py` (not committed yet) | Part 2, final check | Fills the dev queries with Telea and LaMa, and the dev-2 queries with LaMa |
-| `probe_inpainters.py` (not committed yet) | Part 2 | Scores the Telea, LaMa and FLUX fills, alone and added to the mean-mask query |
-| `probe_reliance.py` (not committed yet) | Part 2 | Splits match scores into shares per patch, and tests the filled patches with less weight or on their own |
-| `probe_prehead.py` (not committed yet) | Side check | Searches with the layer before the last one |
+| [`make_cheap_fills.py`](make_cheap_fills.py) | Part 2, final check | Fills the dev queries with Telea and LaMa, and the dev-2 queries with LaMa |
+| [`probe_inpainters.py`](probe_inpainters.py) | Part 2 | Scores the Telea, LaMa and FLUX fills, alone and added to the mean-mask query |
+| [`probe_reliance.py`](probe_reliance.py) | Part 2 | Splits match scores into shares per patch, and tests the filled patches with less weight or on their own |
+| [`probe_same_pixels.py`](probe_same_pixels.py) | Part 2 | Measures how much the outputs of the visible patches differ between the mean-mask query and the filled query |
+| [`probe_prehead.py`](probe_prehead.py) | Side check | Searches with the layer before the last one |
 | [`build_dev2_split.py`](build_dev2_split.py) | Final check | Builds the dev-2 split and its queries |
-| `check_flux_a4000.py` (not committed yet) | Final check | Tests whether FLUX runs on 16 GB cards, how fast, and whether the fills are the same |
-| `readme_figure_sum.py` (not committed yet) | Part 2 | Draws the two figures about the sum, without using any dataset photo |
-| `run_flux_fill_dev2.py` (not committed yet) | Final check | Makes the FLUX fills for dev-2; it scores nothing |
-| `spotcheck_dev2_fills.py` (not committed yet) | Final check | Makes 24 of those fills again and compares the files |
-| `score_dev2.py` (not committed yet) | Final check | Checks itself on dev, then scores dev-2 once |
-| `pass_chance_dev2.py` (not committed yet) | Final check | Estimates from the dev results how often each claim would pass its rule |
+| [`check_flux_a4000.py`](check_flux_a4000.py) | Final check | Tests whether FLUX runs on 16 GB cards, how fast, and whether the fills are the same |
+| [`readme_figure_sum.py`](readme_figure_sum.py) | Part 2 | Draws the two figures about the sum, without using any dataset photo |
+| [`run_flux_fill_dev2.py`](run_flux_fill_dev2.py) | Final check | Makes the FLUX fills for dev-2; it scores nothing |
+| [`spotcheck_dev2_fills.py`](spotcheck_dev2_fills.py) | Final check | Makes 24 of those fills again and compares the files |
+| [`score_dev2.py`](score_dev2.py) | Final check | Checks itself on dev, then scores dev-2 once |
+| [`pass_chance_dev2.py`](pass_chance_dev2.py) | Final check | Estimates from the dev results how often each claim would pass its rule |
+| [`second_reading_dev2.py`](second_reading_dev2.py) | Final check | Reads the saved ranks: the gains averaged over the seeds, and the sum compared with the fill alone |
+| [`make_several_holes.py`](make_several_holes.py), [`eval_several_holes.py`](eval_several_holes.py) | Side check | Splits each dev query's hidden area into 1, 2 or 3 regions, and scores the mean-mask queries |
 | [`manifests/dev2_ids.csv`](manifests/dev2_ids.csv) | Final check | The dev-2 split as ids, with no paths |
 
 ## Full details
@@ -595,7 +729,7 @@ These are the remaining details and numbers, kept here because the raw records a
 
 **The split of the score.** A patch counts as filled if any pixel of the official occlusion mask falls in it. That is 102.6 of 196 patches on average at `high` (52.3%) and 63.3 at `medium` (32.3%). The linear layer also adds a small constant to every score, which belongs to no patch (−0.0004 or closer to zero on average). The shares and this constant add up to the score to within about 0.0001. The weights tested were 0, 0.25, 0.5, 0.75 and 1.
 
-**The three signals from the split.** They are the filled patches' share of the top match's score, that share divided by their share of the area, and the first signal averaged over the top ten. For whether the fill ranks the right hotel higher, they score 0.50, 0.50 and 0.49 on the occlusion-trained encoders at `high`, and 0.55, 0.49 and 0.56 at `medium`, where no seed's interval excludes 0.5. On the frozen encoder at `high` the first scores 0.60 [0.54, 0.66]. The 0.58 for the size of the hidden region comes from the earlier test on an A100, against the average of five fills.
+**The three signals from the split.** They are the filled patches' share of the top match's score, that share divided by their share of the area, and the first signal averaged over the top ten. For whether the fill ranks the right hotel higher, they score 0.50, 0.50 and 0.50 on the occlusion-trained encoders at `high`, and 0.55, 0.49 and 0.56 at `medium`, where no seed's interval excludes 0.5. On the frozen encoder at `high` the first scores 0.60 [0.54, 0.66]. The 0.58 for the size of the hidden region comes from the earlier test on an A100, against the average of five fills.
 
 **Where the sum's margin comes from.** We also split the margin between the best photo of the right hotel and the best photo of a wrong one. It is hard to read, because most margins are negative. Where the sum helps at `high`, the filled patches of the fill lose almost nothing to the wrong hotel, while the same patches of the mean-mask query lose a lot. Those queries were picked because the sum helps, so some of this contrast is built in.
 

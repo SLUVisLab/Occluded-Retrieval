@@ -166,7 +166,7 @@ def which_patches() -> str:
             "all 196",
             set(range(n * n)),
             "44.0",
-            "+1.8",
+            "+1.7",
             "3 of 3 seeds",
         ),
         (
@@ -182,7 +182,7 @@ def which_patches() -> str:
             "about 93 of 196",
             set(room.VISIBLE),
             "43.2",
-            "+1.1",
+            "+1.0",
             "1 of 3 seeds",
         ),
     )
